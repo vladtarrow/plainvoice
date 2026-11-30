@@ -13,8 +13,17 @@ export const E = `(?![${LETTER}])`;
  * Sentence start: the start of a block (after optional list, heading or quote markers),
  * or after sentence-final punctuation and space. Optional opening marks (¿ ¡ « “ „ ( …) may follow.
  */
+const OPENING = '[¿¡«“„‚‘"\'(\\[]?';
 export const START =
-  '(?<=^[ \\t>]*(?:(?:[-*+]|\\d{1,3}[.)])[ \\t]+)?(?:#{1,6}[ \\t]+)?|[.!?…:;]["\'»”’)\\]]*\\s+|[。！？：；]\\s*)[¿¡«“„‚‘"\'(\\[]?';
+  '(?<=^[ \\t>]*(?:(?:[-*+]|\\d{1,3}[.)])[ \\t]+)?(?:#{1,6}[ \\t]+)?|[.!?…:;]["\'»”’)\\]]*\\s+|[。！？：；]\\s*)' + OPENING;
+
+/**
+ * `START` followed by `body`, with a cheap lookahead first so the sentence-start lookbehind
+ * only runs where the body can match. `body` is a regex source.
+ */
+export function atStart(body: string, flags = 'u'): RegExp {
+  return new RegExp(`(?=${OPENING}(?:${body}))${START}(?:${body})`, flags);
+}
 
 const GAP = "[^.!?;\\n。！？；]{1,80}?";
 const CJK_GAP = '[^。！？；\\n]{1,40}?';
@@ -58,7 +67,7 @@ export function words(list: string | string[], opts: WordsOptions = {}): RegExp 
   // Longer alternatives first, so "in conclusion," wins over "in conclusion".
   phrases.sort((a, b) => b.length - a.length);
   const body = `(?:${phrases.join('|')})`;
-  const src = (opts.start ? START : B) + body + E;
+  const src = (opts.start ? `(?=${OPENING}${body})${START}` : B) + body + E;
   return new RegExp(src, opts.case ? 'u' : 'iu');
 }
 

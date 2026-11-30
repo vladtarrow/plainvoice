@@ -1,4 +1,4 @@
-import { START, words } from '../text';
+import { atStart, words } from '../text';
 import type { LanguagePack } from '../types';
 
 /**
@@ -172,7 +172,7 @@ const en: LanguagePack = {
           "here's a breakdown", "here's a quick overview", "here's a summary", "here's the updated", 'i hope this email finds you well',
           'i hope this message finds you well', 'i hope this finds you well',
         ]),
-        new RegExp(`${START}(?:Certainly|Absolutely|Of course|Sure)!\\s+(?:Here|I)(?:['’]s|\\s+is|\\s+can|['’]d|\\s+would)?`, 'u'),
+        atStart(`(?:Certainly|Absolutely|Of course|Sure)!\\s+(?:Here|I)(?:['’]s|\\s+is|\\s+can|['’]d|\\s+would)?`),
       ],
     },
     {
@@ -231,7 +231,7 @@ const en: LanguagePack = {
       category: 'structures',
       weight: 2,
       message: 'Sentence-opening “From X to Y,” range. List what you mean or cut it.',
-      patterns: [new RegExp(`${START}From\\s+[^,.!?\\n]{2,40}?\\s+to\\s+[^,.!?\\n]{2,40}?,`, 'u')],
+      patterns: [atStart(`From\\s+[^,.!?\\n]{2,40}?\\s+to\\s+[^,.!?\\n]{2,40}?,`)],
     },
     {
       id: 'en.structures.staged-reveal',
@@ -239,8 +239,8 @@ const en: LanguagePack = {
       weight: 3,
       message: 'Staged reveal (“The result? …”). Say the result.',
       patterns: [
-        new RegExp(`${START}(?:And\\s+|But\\s+)?(?:the|The)\\s+(?:result|best part|catch|kicker|secret|answer|truth|problem|twist|real question|reason|good news|bad news|outcome|payoff|takeaway)\\s*\\?`, 'u'),
-        new RegExp(`${START}(?:Why|How)\\?\\s+(?:Because|Simple)\\b`, 'u'),
+        atStart(`(?:And\\s+|But\\s+)?(?:the|The)\\s+(?:result|best part|catch|kicker|secret|answer|truth|problem|twist|real question|reason|good news|bad news|outcome|payoff|takeaway)\\s*\\?`),
+        atStart(`(?:Why|How)\\?\\s+(?:Because|Simple)\\b`),
         words(['sound familiar?']),
       ],
     },
@@ -263,7 +263,7 @@ const en: LanguagePack = {
       category: 'structures',
       weight: 2,
       message: 'Rhetorical call to action (“Ready to …?”). Tell the reader the next step plainly.',
-      patterns: [new RegExp(`${START}(?:Are you |So,? )?(?:Ready|ready) to [^.!?\\n]{2,60}\\?`, 'u')],
+      patterns: [atStart(`(?:Are you |So,? )?(?:Ready|ready) to [^.!?\\n]{2,60}\\?`)],
     },
     {
       id: 'en.structures.ing-tail',
@@ -292,7 +292,7 @@ const en: LanguagePack = {
       weight: 2,
       message: '“Imagine …” or “Have you ever wondered …” opener. Begin with the situation itself.',
       patterns: [
-        new RegExp(`${START}Imagine\\s+(?:a\\s+world|if|being|having|waking|that|this|you)\\b`, 'u'),
+        atStart(`Imagine\\s+(?:a\\s+world|if|being|having|waking|that|this|you)\\b`),
         words(['have you ever wondered', 'ever wondered', 'have you ever found yourself', 'did you know that'], { start: true }),
       ],
     },
@@ -301,7 +301,7 @@ const en: LanguagePack = {
       category: 'structures',
       weight: 2,
       message: 'Fragment pair (“No fluff. No filler.”). Write one plain sentence.',
-      patterns: [new RegExp(`${START}No\\s+[\\p{L}-]+\\.\\s+No\\s+[\\p{L}-]+\\.`, 'u'), new RegExp(`${START}Just\\s+[\\p{L}-]+(?:\\s+[\\p{L}-]+)?\\.\\s+Just\\s+[\\p{L}-]+`, 'u')],
+      patterns: [atStart(`No\\s+[\\p{L}-]+\\.\\s+No\\s+[\\p{L}-]+\\.`), atStart(`Just\\s+[\\p{L}-]+(?:\\s+[\\p{L}-]+)?\\.\\s+Just\\s+[\\p{L}-]+`)],
     },
     {
       id: 'en.structures.one-line-closer',

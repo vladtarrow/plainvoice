@@ -264,6 +264,8 @@ function detectLanguage(text, packs) {
 var LETTER2 = "\\p{L}\\p{M}\\p{N}_";
 var B = `(?<![${LETTER2}])`;
 var E = `(?![${LETTER2}])`;
+var OPENING = `[¿¡«“„‚‘"'(\\[]?`;
+var START = `(?<=^[ \\t>]*(?:(?:[-*+]|\\d{1,3}[.)])[ \\t]+)?(?:#{1,6}[ \\t]+)?|[.!?…:;]["'»”’)\\]]*\\s+|[。！？：；]\\s*)` + OPENING;
 var HAN2 = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 var WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}'’\-]*/gu;
 function countUnits(text, mode = "words") {
