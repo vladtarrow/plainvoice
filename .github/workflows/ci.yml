@@ -28,7 +28,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run build
       - name: Committed bundles match the sources
-        run: git diff --exit-code -- dist skills
+        run: git diff --stat --exit-code -- dist skills
       - run: bun test
 
   node:
