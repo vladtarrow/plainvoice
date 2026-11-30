@@ -801,7 +801,9 @@ function formatText(reports, st) {
     }
     const cats = Object.entries(r.byCategory).filter(([, n]) => n > 0).map(([c, n]) => `${c} ${n}`).join(" · ");
     const total = Object.values(r.byCategory).reduce((a, b) => a + b, 0);
-    out.push(st.dim(`  ${total === 0 ? "no tells found" : `${total} finding${total === 1 ? "" : "s"}: ${cats}`}`));
+    const hidden = total - r.findings.length;
+    const shownNote = hidden > 0 ? ` (${r.findings.length} shown, ${hidden} below --min-weight)` : "";
+    out.push(st.dim(`  ${total === 0 ? "no tells found" : `${total} finding${total === 1 ? "" : "s"}${shownNote}: ${cats}`}`));
     out.push("");
   }
   if (reports.length > 1) {

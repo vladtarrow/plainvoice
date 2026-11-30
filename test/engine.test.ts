@@ -63,6 +63,25 @@ describe('markdown masking', () => {
     expect(doc.blocks[4]?.text.trim()).toBe('quoted   text');
   });
 
+  test('setext headings, tables and an unclosed disable region', () => {
+    const doc = parse('Title\n=====\n\nIntro text.\n\n| a | b |\n|---|---|\n| delve | x |\n\n<!-- plainvoice-disable -->\nrest delve');
+    expect(doc.blocks.map((b) => b.kind)).toEqual(['heading', 'paragraph', 'table']);
+    expect(doc.masked.split('\n')[10]).not.toContain('delve');
+  });
+
+  test('CRLF and BOM input give the same findings and positions as LF', () => {
+    const lf = 'First line.\nWe delve into it.\n';
+    const crlf = `﻿${lf.replace(/\n/g, '\r\n')}`;
+    const pos = (t: string) => check(t, PACKS[0]!).findings.map((f) => [f.rule, f.line, f.column]);
+    expect(pos(crlf)).toEqual(pos(lf));
+    expect(pos(lf)).toContainEqual(['en.phrases.delve', 2, 4]);
+  });
+
+  test('tables do not count towards length or rhythm', () => {
+    const table = '| one two three | four five six |\n|---|---|\n| seven eight nine | ten eleven twelve |';
+    expect(check(table, PACKS[0]!).units).toBe(0);
+  });
+
   test('blanks emphasis markers in the plain view only', () => {
     const doc = parse('It is **really** _odd_ but snake_case stays.');
     expect(doc.masked).toContain('**really**');
