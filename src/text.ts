@@ -67,7 +67,8 @@ export function words(list: string | string[], opts: WordsOptions = {}): RegExp 
   // Longer alternatives first, so "in conclusion," wins over "in conclusion".
   phrases.sort((a, b) => b.length - a.length);
   const body = `(?:${phrases.join('|')})`;
-  const src = (opts.start ? `(?=${OPENING}${body})${START}` : B) + body + E;
+  // A phrase ending in an elision apostrophe (Italian "all'", French "qu'") runs straight into the next word.
+  const src = (opts.start ? `(?=${OPENING}${body})${START}` : B) + body + `(?:(?<=['’])|${E})`;
   return new RegExp(src, opts.case ? 'u' : 'iu');
 }
 

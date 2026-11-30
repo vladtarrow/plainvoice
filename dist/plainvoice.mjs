@@ -16,13 +16,16 @@ var SETEXT_DASH = /^ {0,3}-+[ \t]*$/;
 var LIST = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 var QUOTE = /^[ \t]*>/;
 var TABLE_SEP = /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/;
-function blank(a, start, end) {
-  for (let i = Math.max(0, start);i < end && i < a.length; i++)
-    if (a[i] !== `
+var PLACEHOLDER = "·";
+function blank(a, start, end, fill = " ") {
+  for (let i = Math.max(0, start);i < end && i < a.length; i++) {
+    if (a[i] === `
 `)
-      a[i] = " ";
+      continue;
+    a[i] = a[i] === " " || a[i] === "\t" ? " " : fill;
+  }
 }
-function blankRegex(a, text, re, group = 0) {
+function blankRegex(a, text, re, group = 0, fill = " ") {
   re.lastIndex = 0;
   let m;
   while (m = re.exec(text)) {
@@ -36,7 +39,7 @@ function blankRegex(a, text, re, group = 0) {
       start = m.index + m[0].indexOf(m[group]);
       len = m[group].length;
     }
-    blank(a, start, start + len);
+    blank(a, start, start + len, fill);
   }
 }
 function parse(input) {
@@ -125,7 +128,7 @@ function parse(input) {
   }
   {
     let text = a.join("");
-    blankRegex(a, text, /(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?[^`]\1(?!`)/g);
+    blankRegex(a, text, /(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?[^`]\1(?!`)/g, 0, PLACEHOLDER);
     text = a.join("");
     blankRegex(a, text, /<[a-z][a-z0-9+.-]*:[^\s<>]*>/gi);
     blankRegex(a, text, /(?<=\])\((?:[^()\s]|\([^()\s]*\))*(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)/g);
@@ -134,6 +137,7 @@ function parse(input) {
     blankRegex(a, text, /\bwww\.[^\s<>()\]]*[^\s<>()\].,;:!?'"»”’]/gi);
     blankRegex(a, text, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu);
     blankRegex(a, text, /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/g);
+    blankRegex(a, text, /!(?=\[[^\]\n]*\]\()/g);
   }
   const masked = a.join("");
   const mlines = masked.split(`
@@ -171,7 +175,7 @@ function parse(input) {
       kinds[i2] = "prose";
   }
   const p = masked.split("");
-  blankRegex(p, masked, /(?<![\p{L}\p{N}*_])(\*{1,3}|_{1,3})(?=[^\s*_])|(?<=[^\s*_])(\*{1,3}|_{1,3})(?![\p{L}\p{N}])/gu);
+  blankRegex(p, masked, /(?<![\p{L}\p{N}*_])_{1,3}(?=[^\s*_])|(?<=[^\s*_])_{1,3}(?![\p{L}\p{N}])|(?<![*\\])\*{1,3}(?=[^\s*])|(?<=[^\s*])\*{1,3}(?!\*)/gu);
   blankRegex(p, masked, /~~/g);
   blankRegex(p, masked, /^[ \t]*(?:>[ \t]?)+/gm);
   const blocks = [];
@@ -270,6 +274,7 @@ function atStart(body, flags = "u") {
   return new RegExp(`(?=${OPENING}(?:${body}))${START}(?:${body})`, flags);
 }
 var GAP = "[^.!?;\\n。！？；]{1,80}?";
+var CJK_GAP = "[^。！？；\\n]{1,40}?";
 function escape(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -296,8 +301,14 @@ function words(list, opts = {}) {
   const phrases = (Array.isArray(list) ? list : [list]).map(phraseSource);
   phrases.sort((a, b) => b.length - a.length);
   const body = `(?:${phrases.join("|")})`;
-  const src = (opts.start ? `(?=${OPENING}${body})${START}` : B) + body + E;
+  const src = (opts.start ? `(?=${OPENING}${body})${START}` : B) + body + `(?:(?<=['’])|${E})`;
   return new RegExp(src, opts.case ? "u" : "iu");
+}
+function cjk(list, opts = {}) {
+  const phrases = (Array.isArray(list) ? list : [list]).map((p) => p.split("…").map((part) => escape(part)).join(CJK_GAP));
+  phrases.sort((a, b) => b.length - a.length);
+  const startSrc = "(?<=^[ \\t>]*(?:(?:[-*+]|\\d{1,3}[.)、])[ \\t]*)?(?:#{1,6}[ \\t]+)?|[。！？；：]\\s*|[.!?]\\s+)";
+  return new RegExp((opts.start ? startSrc : "") + `(?:${phrases.join("|")})`, "u");
 }
 var HAN2 = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 var WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}'’\-]*/gu;
@@ -1135,18 +1146,1048 @@ function main(options) {
 }
 
 // src/packs/de.ts
+var SIE_FORMS = `(?:Sie|Ihnen|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihres)`;
+var DU_UPPER = `(?:Du|Dich|Dir|Dein|Deine|Deinen|Deinem|Deiner|Deines|Euch|Euer|Eure|Euren|Eurem|Eurer)`;
 var de = {
   code: "de",
   name: "Deutsch",
   englishName: "German",
   variants: ["de-DE", "de-AT", "de-CH"],
   units: "words",
+  abbreviations: [
+    "bzw",
+    "usw",
+    "ca",
+    "ggf",
+    "evtl",
+    "inkl",
+    "exkl",
+    "zzgl",
+    "vgl",
+    "nr",
+    "str",
+    "d.h",
+    "u.a",
+    "z.b",
+    "z.t",
+    "u.u",
+    "o.ä",
+    "u.ä",
+    "s.o",
+    "s.u",
+    "v.a",
+    "i.d.r",
+    "bspw",
+    "etc",
+    "sog",
+    "lt",
+    "gem",
+    "abs",
+    "tel",
+    "mio",
+    "mrd",
+    "jh",
+    "dr",
+    "prof",
+    "hr",
+    "hrn",
+    "fr",
+    "min",
+    "max",
+    "allg",
+    "bzgl",
+    "einschl",
+    "zz",
+    "zzt"
+  ],
   detect: {
     stopwords: ["der", "die", "das", "und", "ist", "nicht", "ein", "eine", "einen", "einem", "zu", "den", "dem", "des", "mit", "von", "sich", "auf", "für", "im", "auch", "es", "sie", "wir", "ich", "du", "aber", "oder", "wie", "bei", "nach", "aus", "noch", "nur", "werden", "wird", "sind", "hat", "haben", "kann", "dass", "wenn", "sehr", "über"],
     hints: /[äöüß]|sch|ung(?![a-zäöü])|keit(?![a-z])|heit(?![a-z])/u
   },
-  rules: [],
-  checks: {}
+  rules: [
+    {
+      id: "de.phrases.opening-world",
+      category: "phrases",
+      weight: 3,
+      message: "Einstieg mit der „heutigen Welt“ sagt nichts; mit der Sache, der Zahl oder dem Problem beginnen.",
+      patterns: [
+        words([
+          "in der heutigen schnelllebigen welt",
+          "in der heutigen digitalen welt",
+          "in der heutigen digitalen zeit",
+          "in der heutigen zeit",
+          "in der heutigen welt",
+          "in unserer heutigen gesellschaft",
+          "in zeiten der digitalisierung",
+          "in einer welt, in der",
+          "in einer zunehmend digitalen",
+          "im digitalen zeitalter",
+          "heutzutage mehr denn je",
+          "wichtiger denn je"
+        ]),
+        new RegExp(`${B}in\\s+der\\s+heutigen\\s+(?:[\\p{L}-]+\\s+){0,2}(?:Welt|Zeit|Gesellschaft|Arbeitswelt|Geschäftswelt|Ära)${E}`, "iu")
+      ]
+    },
+    {
+      id: "de.phrases.importance-announcement",
+      category: "phrases",
+      weight: 3,
+      message: "Die Ankündigung ersetzt die Aussage; den Inhalt direkt sagen.",
+      patterns: [
+        words([
+          "es ist wichtig zu beachten",
+          "es ist wichtig, zu beachten",
+          "es ist wichtig zu betonen",
+          "es ist wichtig zu erwähnen",
+          "es ist wichtig zu verstehen",
+          "es ist wichtig zu wissen",
+          "es ist erwähnenswert",
+          "es sei darauf hingewiesen",
+          "es sollte beachtet werden",
+          "es gilt zu beachten",
+          "hierbei gilt es zu berücksichtigen",
+          "nicht zu vergessen ist",
+          "es ist zu beachten",
+          "es ist unerlässlich"
+        ])
+      ]
+    },
+    {
+      id: "de.phrases.crucial-role",
+      category: "phrases",
+      weight: 2,
+      message: "„Spielt eine entscheidende Rolle“ behauptet Wichtigkeit, ohne die Wirkung zu nennen; sagen, was es bewirkt.",
+      patterns: [
+        new RegExp(`${B}(?:spielt|spielen|spielte|spielten)\\s+(?:dabei\\s+|hier\\s+|hierbei\\s+)?eine\\s+(?:entscheidende|zentrale|wichtige|wesentliche|maßgebliche|tragende|bedeutende|immer\\s+größere)\\s+Rolle${E}`, "iu"),
+        new RegExp(`${B}eine\\s+(?:entscheidende|zentrale|wesentliche|maßgebliche)\\s+Rolle\\s+(?:dabei\\s+|hier\\s+)?(?:spielt|spielen)${E}`, "iu"),
+        words(["kommt eine schlüsselrolle zu", "ist von zentraler bedeutung", "ist von entscheidender bedeutung", "sind von zentraler bedeutung"])
+      ]
+    },
+    {
+      id: "de.phrases.dive-in",
+      category: "phrases",
+      weight: 2,
+      message: "Das Bild vom Eintauchen kündigt nur an; die Ankündigung streichen und anfangen.",
+      patterns: [
+        words([
+          "tauchen wir ein",
+          "tauchen wir tiefer ein",
+          "tauchen sie ein",
+          "tauche ein",
+          "taucht ein in",
+          "tauchen ein in",
+          "in die welt … eintauchen",
+          "tief … eintauchen",
+          "tauchen … tief … ein",
+          "einen tiefen einblick",
+          "ein tiefer einblick"
+        ])
+      ]
+    },
+    {
+      id: "de.phrases.buzzwords",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Beraterwort ohne Inhalt; sagen, was konkret angepasst, verbunden oder neu ist.",
+      patterns: [
+        words([
+          "nahtlos*",
+          "maßgeschneidert*",
+          "massgeschneidert*",
+          "ganzheitlich*",
+          "mehrwert",
+          "mehrwerte",
+          "innovativ*",
+          "zukunftsweisend*",
+          "zukunftsfähig*",
+          "passgenau*",
+          "synergie*",
+          "gamechanger",
+          "game-changer",
+          "state of the art",
+          "best practice",
+          "best practices",
+          "agil*"
+        ])
+      ]
+    },
+    {
+      id: "de.phrases.next-level",
+      category: "phrases",
+      weight: 2,
+      message: "Steigerungsbild ohne Maß; die messbare Veränderung nennen oder den Satz streichen.",
+      patterns: [
+        words([
+          "auf das nächste level",
+          "aufs nächste level",
+          "auf ein neues level",
+          "auf ein ganz neues level",
+          "auf einem völlig neuen level",
+          "auf einem neuen level",
+          "volle* potenzial*",
+          "volle* potential*",
+          "potenzial entfalt*",
+          "potential entfalt*",
+          "potenzial … entfalt*",
+          "potenzial voll ausschöpf*",
+          "neue maßstäbe",
+          "neue massstäbe",
+          "wachstum beflügel*"
+        ])
+      ]
+    },
+    {
+      id: "de.phrases.journey",
+      category: "phrases",
+      weight: 2,
+      message: "Die „Reise“ als Bild für ein gewöhnliches Vorhaben ist abgenutzt; das Vorhaben beim Namen nennen.",
+      patterns: [
+        words([
+          "auf dieser reise",
+          "auf ihrer reise zu*",
+          "auf deiner reise zu*",
+          "auf eurer reise zu*",
+          "ihre reise zur",
+          "deine reise zur",
+          "teil unserer reise",
+          "teil dieser reise",
+          "die reise hat gerade erst begonnen",
+          "eine unglaubliche reise",
+          "eine spannende reise",
+          "begleiten sie uns auf",
+          "begleite uns auf",
+          "reise zu mehr",
+          "wohin die reise geht"
+        ])
+      ]
+    },
+    {
+      id: "de.phrases.enthusiasm",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      per100: 0.5,
+      message: "Begeisterungswort statt Begründung; zeigen, was neu oder ungewöhnlich ist.",
+      patterns: [words(["spannend*", "faszinierend*", "beeindruckend*", "bahnbrechend*", "revolutionär*", "unglaublich*", "meilenstein"])]
+    },
+    {
+      id: "de.phrases.connectors",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Leerer Übergang am Satzanfang; weglassen oder die echte Beziehung nennen (deshalb, trotzdem, dafür).",
+      patterns: [words(["darüber hinaus", "des weiteren", "ferner", "zudem", "nicht zuletzt", "last but not least", "in diesem zusammenhang"], { start: true })]
+    },
+    {
+      id: "de.phrases.intensifiers",
+      category: "phrases",
+      weight: 1,
+      minCount: 3,
+      message: "Gehäufte Verstärker schwächen die Aussage; streichen oder durch eine Größe ersetzen.",
+      patterns: [words(["äußerst", "äusserst", "absolut", "definitiv", "enorm*", "signifikant*", "überaus", "zweifellos", "zweifelsohne", "durchaus"])]
+    },
+    {
+      id: "de.phrases.praise-filler",
+      category: "phrases",
+      weight: 3,
+      message: "Pauschales Lob vor der Antwort wirkt mechanisch; einmal knapp danken und dann antworten.",
+      patterns: [
+        words([
+          "gute frage",
+          "tolle frage",
+          "super frage",
+          "was für eine tolle frage",
+          "ihr anliegen ist uns sehr wichtig",
+          "ihr anliegen ist uns wichtig",
+          "dein anliegen ist uns wichtig",
+          "für ihre wertvolle",
+          "für deine wertvolle",
+          "wir schätzen ihr feedback sehr",
+          "ihre zufriedenheit liegt uns am herzen"
+        ])
+      ]
+    },
+    {
+      id: "de.phrases.wrap-up",
+      category: "phrases",
+      weight: 2,
+      message: "Zusammenfassende Schlussformel wiederholt nur; mit dem letzten neuen Gedanken enden.",
+      patterns: [
+        words([
+          "zusammenfassend lässt sich sagen",
+          "zusammenfassend lässt sich festhalten",
+          "abschließend lässt sich sagen",
+          "abschließend lässt sich festhalten",
+          "zusammenfassend",
+          "alles in allem",
+          "kurz gesagt",
+          "kurzum",
+          "unterm strich",
+          "fazit:"
+        ], { start: true })
+      ]
+    },
+    {
+      id: "de.phrases.chatbot-leftover",
+      category: "phrases",
+      weight: 3,
+      message: "Rest aus dem Chatfenster, der nicht zum Text gehört; restlos löschen.",
+      patterns: [
+        words([
+          "gerne! hier ist",
+          "gern! hier ist",
+          "natürlich! hier ist",
+          "klar! hier ist",
+          "hier ist eine überarbeitete version",
+          "hier ist ein entwurf",
+          "hier ist eine verbesserte version",
+          "hier ist der überarbeitete text",
+          "ich hoffe, das hilft",
+          "ich hoffe, dies hilft",
+          "hoffe, das hilft",
+          "lass mich wissen, wenn du weitere fragen hast",
+          "lassen sie mich wissen, wenn sie weitere fragen haben",
+          "als ki-modell",
+          "als ki-sprachmodell",
+          "als sprachmodell",
+          "soll ich den text",
+          "soll ich die e-mail",
+          "möchtest du, dass ich",
+          "möchten sie, dass ich"
+        ])
+      ]
+    },
+    {
+      id: "de.phrases.outlook-closer",
+      category: "phrases",
+      weight: 2,
+      message: "Schlusssatz, der zu jedem Thema passt; mit einer konkreten Frist, Station oder offenen Frage enden.",
+      patterns: [
+        words([
+          "man darf gespannt sein",
+          "die zukunft bleibt spannend",
+          "es bleibt spannend",
+          "eines ist sicher",
+          "die möglichkeiten sind grenzenlos",
+          "die möglichkeiten sind endlos",
+          "packen wir es an",
+          "packen wir's an"
+        ])
+      ]
+    },
+    {
+      id: "de.structures.calques",
+      category: "structures",
+      weight: 2,
+      message: "Lehnübersetzung aus dem Englischen; „ist sinnvoll“, „letztlich“, „etwas bewirken“ oder „klären“ schreiben.",
+      patterns: [
+        words([
+          "macht sinn",
+          "machen sinn",
+          "machte sinn",
+          "macht keinen sinn",
+          "macht absolut sinn",
+          "macht durchaus sinn",
+          "macht es sinn",
+          "am ende des tages",
+          "einen unterschied machen",
+          "einen großen unterschied machen",
+          "macht einen unterschied",
+          "macht den unterschied",
+          "fragen adressieren",
+          "probleme adressieren",
+          "erreicht sie wohlbehalten",
+          "erreicht dich wohlbehalten"
+        ])
+      ]
+    },
+    {
+      id: "de.structures.in-year",
+      category: "structures",
+      weight: 2,
+      message: "„in 2025“ ist dem Englischen nachgebildet; „2025“ oder „im Jahr 2025“ schreiben.",
+      patterns: [new RegExp(`${B}in\\s+(?:19|20)\\d{2}(?![\\p{L}\\p{N}.,])(?!\\s+\\p{Lu})`, "iu")]
+    },
+    {
+      id: "de.structures.not-only",
+      category: "structures",
+      weight: 2,
+      minCount: 2,
+      message: "„Nicht nur …, sondern auch …“ als Gewohnheit; beide Punkte einfach mit „und“ nennen.",
+      patterns: [words(["nicht nur … sondern"])]
+    },
+    {
+      id: "de.structures.contrast-frame",
+      category: "structures",
+      weight: 2,
+      message: "Kontrast gegen eine Meinung, die niemand vertreten hat; die eigene Aussage direkt behaupten und begründen.",
+      patterns: [
+        new RegExp(`${B}es\\s+geht\\s+nicht\\s+(?:nur\\s+)?um\\s+[^.!?\\n]{1,60}[.!?]\\s+es\\s+geht\\s+um${E}`, "iu"),
+        new RegExp(`${B}(?:das|es)\\s+ist\\s+kein(?:e|en)?\\s+[^.!?\\n–—]{1,40}?\\s*[–—]\\s*(?:das|es)\\s+ist${E}`, "iu")
+      ]
+    },
+    {
+      id: "de.structures.triads",
+      category: "structures",
+      weight: 1,
+      minCount: 3,
+      per100: 1.2,
+      message: "Dreierreihen als Reflex; nur die Glieder behalten, die sich belegen lassen.",
+      patterns: [new RegExp(`${B}[\\p{L}-]{3,},\\s+[\\p{L}-]{3,}\\s+und\\s+[\\p{L}-]{3,}${E}`, "u")]
+    },
+    {
+      id: "de.structures.egal-ob",
+      category: "structures",
+      weight: 2,
+      message: "„Egal, ob Sie … oder …“ soll alle ansprechen und erreicht niemanden; die Zielgruppe nennen oder den Einschub streichen.",
+      patterns: [
+        new RegExp(`${B}(?:egal|ganz\\s+gleich|unabhängig\\s+davon),?\\s+ob\\s+(?:Sie|du|ihr)\\s+[^.!?\\n]{1,80}?\\s+oder${E}`, "iu"),
+        words(["ob jung oder alt", "ob anfänger oder profi", "ob einsteiger oder profi", "ob start-up oder konzern"])
+      ]
+    },
+    {
+      id: "de.structures.rhetorical-question",
+      category: "structures",
+      weight: 2,
+      message: "Der Text stellt sich selbst eine Frage und beantwortet sie sofort; die Antwort als Aussage schreiben.",
+      patterns: [
+        new RegExp(`\\?\\s+(?:Ganz\\s+einfach|Ganz\\s+klar|Ganz\\s+simpel|Die\\s+Antwort\\s+ist\\s+einfach)[:!.,]`, "u"),
+        words(["was bedeutet das konkret?", "was bedeutet das für sie?", "was bedeutet das für dich?", "was heißt das konkret?", "kennen sie das?", "kennst du das?"], { start: true })
+      ]
+    },
+    {
+      id: "de.structures.staged-reveal",
+      category: "structures",
+      weight: 2,
+      message: "Inszenierte Enthüllung ohne Anlass; den Inhalt ohne Trommelwirbel nennen.",
+      patterns: [
+        words(["die antwort ist überraschend einfach", "die antwort ist einfach", "die lösung ist einfach", "und genau hier kommt", "genau hier kommt", "hier ist der clou", "und das beste:", "das beste:", "die gute nachricht:"], { start: true }),
+        words(["das ergebnis?", "die lösung?", "das geheimnis?", "die antwort?", "das geheimnis:"], { start: true }),
+        words(["kommt … ins spiel", "kommen … ins spiel"])
+      ]
+    },
+    {
+      id: "de.structures.nominal-phrases",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Nominalstil versteckt Handelnde und Verben; das Verb zurückholen und sagen, wer handelt.",
+      patterns: [
+        words([
+          "im rahmen der",
+          "im rahmen des",
+          "im rahmen von",
+          "zur sicherstellung",
+          "die durchführung",
+          "der durchführung",
+          "nach der erfolgreichen durchführung",
+          "unter berücksichtigung",
+          "zwecks",
+          "seitens",
+          "zur gewährleistung",
+          "die gewährleistung",
+          "die ermöglichung",
+          "zur optimierung",
+          "die fertigstellung",
+          "erfolgt über",
+          "erfolgt durch",
+          "erfolgt mittels"
+        ])
+      ]
+    },
+    {
+      id: "de.structures.nominal-density",
+      category: "structures",
+      weight: 1,
+      minCount: 6,
+      per100: 7,
+      message: "Sehr viele Hauptwörter auf -ung, -keit und -heit; einige davon in Verben zurückverwandeln.",
+      patterns: [new RegExp(`${B}\\p{Lu}\\p{Ll}+(?:ung|ungen|keit|keiten|heit|heiten)${E}`, "u")]
+    },
+    {
+      id: "de.structures.function-verbs",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Funktionsverbgefüge statt klarem Verb; „anwenden“, „einsetzen“, „erwägen“ oder „unterstützen“ schreiben.",
+      patterns: [
+        words([
+          "zur anwendung kommen",
+          "zur anwendung kommt",
+          "kommt zur anwendung",
+          "kommen zur anwendung",
+          "zum einsatz kommen",
+          "kommt zum einsatz",
+          "kommen zum einsatz",
+          "zum einsatz bringen",
+          "in erwägung ziehen",
+          "in erwägung gezogen",
+          "unterstützung leisten",
+          "in kenntnis setzen",
+          "in kenntnis gesetzt",
+          "eine anpassung vornehmen",
+          "eine optimierung vornehmen",
+          "eine prüfung vornehmen",
+          "zur durchführung bringen"
+        ])
+      ]
+    },
+    {
+      id: "de.structures.passive-density",
+      category: "structures",
+      weight: 1,
+      minCount: 5,
+      per100: 3,
+      message: "Viele Passivformen dicht hintereinander; Handelnde nennen und ins Aktiv setzen.",
+      patterns: [words(["wird", "werden", "wurde", "wurden", "worden"])]
+    },
+    {
+      id: "de.structures.impersonal-passive",
+      category: "structures",
+      weight: 2,
+      message: "Unpersönliche Passivformel; sagen, wer empfiehlt oder wer etwas festgestellt hat.",
+      patterns: [
+        words([
+          "es wird empfohlen",
+          "es kann festgestellt werden",
+          "es konnte festgestellt werden",
+          "es wurde festgestellt",
+          "es lässt sich feststellen",
+          "es ist festzustellen",
+          "es wird darauf hingewiesen",
+          "es wurde beschlossen",
+          "darüber hinaus wurde ermittelt",
+          "wurde ermittelt, dass"
+        ])
+      ]
+    },
+    {
+      id: "de.structures.dies-opener",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Satzanfang mit „Dies ermöglicht“ und Ähnlichem; die Sätze verbinden oder das Subjekt nennen.",
+      patterns: [
+        atStart("Dies(?:es)?\\s+(?:ermöglicht|führt|stellt|sorgt|bedeutet|zeigt|unterstreicht|gewährleistet|trägt|schafft)(?![\\p{L}])"),
+        words(["dadurch wird gewährleistet", "dies ermöglicht es"])
+      ]
+    },
+    {
+      id: "de.structures.appended-interpretation",
+      category: "structures",
+      weight: 2,
+      message: "Angehängte Deutung bewertet die Tatsache mit austauschbaren Worten; die Tatsache allein stehen lassen.",
+      patterns: [
+        words(["was zeigt, wie wichtig", "was … unterstreicht", "was die bedeutung … verdeutlicht", "diese ergebnisse unterstreichen", "und genau das macht den unterschied", "genau das macht den unterschied"])
+      ]
+    },
+    {
+      id: "de.structures.genitive-chain",
+      category: "structures",
+      weight: 1,
+      message: "Drei Genitive hintereinander; ein Verb einsetzen oder ein gebräuchliches Kompositum bilden.",
+      patterns: [new RegExp(`${B}(?:der|des)\\s+\\p{Lu}\\p{Ll}+\\s+(?:der|des)\\s+\\p{Lu}\\p{Ll}+\\s+(?:der|des)\\s+\\p{Lu}\\p{Ll}+${E}`, "u")]
+    },
+    {
+      id: "de.structures.lets",
+      category: "structures",
+      weight: 2,
+      message: "Ankündigung eines gemeinsamen Blicks statt Inhalt; gleich mit dem Inhalt anfangen.",
+      patterns: [
+        words([
+          "lassen sie uns gemeinsam",
+          "lass uns gemeinsam",
+          "lasst uns gemeinsam",
+          "werfen wir einen genaueren blick",
+          "werfen wir einen näheren blick",
+          "werfen wir einen blick",
+          "schauen wir uns … genauer an",
+          "sehen wir uns … genauer an",
+          "in diesem artikel erfahren sie",
+          "in diesem beitrag erfahren sie",
+          "in diesem artikel zeigen wir",
+          "in diesem artikel tauchen wir"
+        ])
+      ]
+    },
+    {
+      id: "de.rhythm.moral-closer",
+      category: "rhythm",
+      weight: 2,
+      message: "Merksatz am Absatzende, der den Schluss vorwegnimmt; den Absatz mit der letzten Information enden lassen.",
+      patterns: [
+        words([
+          "und das ist erst der anfang",
+          "so einfach kann es sein",
+          "so einfach ist das",
+          "am ende zählt nur eines",
+          "denn am ende zählt nur eines",
+          "zählt nur eines",
+          "und das beste daran",
+          "qualität zahlt sich eben aus",
+          "qualität zahlt sich aus"
+        ])
+      ]
+    },
+    {
+      id: "de.rhythm.colon-labels",
+      category: "rhythm",
+      weight: 1,
+      minCount: 3,
+      message: "Folientakt aus kurzer Ankündigung und Doppelpunkt; ganze Sätze mit Verb schreiben.",
+      patterns: [atStart("(?:Das|Die|Der|Unser|Unsere|Ihr|Ihre|Mein|Meine)\\s+\\p{L}+:(?=\\s)")]
+    },
+    {
+      id: "de.punctuation.em-dash",
+      category: "punctuation",
+      weight: 2,
+      message: "Geviertstrich (—) ist englische Typografie; im Deutschen den Halbgeviertstrich mit Leerzeichen ( – ) oder ein Komma setzen.",
+      patterns: [/(?<=[\p{L}\p{N}])—(?=[\p{L}\p{N}])/u, /(?<=[\p{L}\p{N},.])[ \t]—[ \t](?=[\p{L}\p{N}])/u]
+    },
+    {
+      id: "de.punctuation.english-number-format",
+      category: "punctuation",
+      weight: 2,
+      message: "Englisches Zahlen-, Datums- oder Zeitformat; Dezimalkomma, „12.03.2025“ und „10 Uhr“ verwenden.",
+      exceptVariants: ["de-CH"],
+      patterns: [
+        /(?<![\p{N}.,])\d+\.\d{1,2}[ \t]?(?:%|Prozent)/u,
+        /(?<![\p{N}/])\d{1,2}\/\d{1,2}\/(?:\d{4}|\d{2})(?![\p{N}/])/u,
+        /(?<![\p{L}\p{N}])\d{1,2}(?::\d{2})?(?:am|pm|a\.m\.|p\.m\.)(?![\p{L}])/iu
+      ]
+    },
+    {
+      id: "de.punctuation.unit-spacing",
+      category: "punctuation",
+      weight: 1,
+      minCount: 2,
+      message: "Prozent- und Eurozeichen ohne Leerzeichen oder vor der Zahl; „20 %“ und „50 €“ schreiben.",
+      patterns: [/(?<=\d)[%€](?![\p{L}])/u, /€[ \t]?\d/u]
+    },
+    {
+      id: "de.punctuation.space-before-mark",
+      category: "punctuation",
+      weight: 2,
+      message: "Leerzeichen vor Doppelpunkt, Fragezeichen oder Ausrufezeichen ist französisch; das Zeichen direkt anhängen.",
+      patterns: [/(?<=\p{L})[ \t  ][?!:;](?=\s|$)/u]
+    },
+    {
+      id: "de.punctuation.missing-comma-dass",
+      category: "punctuation",
+      weight: 1,
+      message: "Vor „dass“ fehlt das Komma; den Nebensatz mit Komma abtrennen.",
+      patterns: [
+        /(?<=\p{L})(?<!(?<![\p{L}])(?:so|ohne|als|statt|anstatt|außer|ausser|bis|nur|und|oder|aber|sondern|also|jedoch|zumal|kaum|vorausgesetzt|angenommen|gesetzt|sodass|ob|weil|wenn|nicht))[ \t]+dass(?![\p{L}])/iu
+      ]
+    },
+    {
+      id: "de.punctuation.ellipsis-suspense",
+      category: "punctuation",
+      weight: 1,
+      minCount: 2,
+      message: "Auslassungspunkte als Spannungsmittel; Punkt oder Komma setzen und „[…]“ nur für echte Auslassungen nutzen.",
+      patterns: [/(?<!\[)(?:\.\.\.|…)(?!\])(?=[ \t]+\p{Ll})/u]
+    },
+    {
+      kind: "mix",
+      id: "de.register.du-sie-mix",
+      category: "register",
+      weight: 2,
+      message: "Anrede gemischt: {side} hier, sonst {other}; eine Anrede durchziehen, auch bei Possessiva und Imperativen.",
+      sides: [
+        {
+          label: "Sie",
+          patterns: [
+            new RegExp(`(?<=[\\p{Ll},][ \\t]{1,3})${SIE_FORMS}${E}`, "u"),
+            new RegExp(`${B}Ihnen${E}`, "u")
+          ]
+        },
+        { label: "du", patterns: [words(["du", "dich", "dir", "dein", "deine", "deinen", "deinem", "deiner", "deines", "euch", "euer", "eure", "euren", "eurem", "eurer"])] }
+      ]
+    },
+    {
+      id: "de.register.capitalized-du",
+      category: "register",
+      weight: 1,
+      minCount: 2,
+      message: "Großgeschriebenes „Du“ oder „Dein“ gehört in Briefe, nicht in Web- und Werbetexte; dort klein schreiben.",
+      patterns: [new RegExp(`(?<=[\\p{Ll},][ \\t]{1,3})${DU_UPPER}${E}`, "u")]
+    },
+    {
+      id: "de.register.servility",
+      category: "register",
+      weight: 2,
+      message: "Gestapelte Höflichkeit klingt leer; einmal höflich sein, dann konkret werden (Telefonnummer, Frist, Person).",
+      patterns: [
+        words([
+          "zögern sie nicht",
+          "zögere nicht",
+          "zögert nicht",
+          "stehen wir ihnen jederzeit gerne zur verfügung",
+          "stehen wir ihnen jederzeit zur verfügung",
+          "stehe ich ihnen jederzeit gerne zur verfügung",
+          "stehen wir ihnen gerne zur verfügung",
+          "für etwaige unannehmlichkeiten",
+          "wir entschuldigen uns vielmals",
+          "es wäre uns eine freude",
+          "es wäre mir eine freude",
+          "ich hoffe, diese e-mail erreicht sie",
+          "ich hoffe, diese nachricht erreicht sie",
+          "wir verstehen vollkommen",
+          "wir verstehen voll und ganz"
+        ])
+      ]
+    },
+    {
+      id: "de.register.hedge-stack",
+      category: "register",
+      weight: 2,
+      message: "Mehrere Einschränkungen übereinander; eine behalten, die stimmt, und den Grad der Unsicherheit nicht ändern.",
+      patterns: [
+        words([
+          "möglicherweise unter umständen",
+          "unter umständen möglicherweise",
+          "eventuell möglicherweise",
+          "möglicherweise eventuell",
+          "könnte unter umständen",
+          "könnte möglicherweise",
+          "könnte eventuell",
+          "könnte gegebenenfalls",
+          "tendenziell eher",
+          "grundsätzlich in der regel",
+          "in gewisser weise eventuell",
+          "durchaus denkbar, dass gegebenenfalls",
+          "gegebenenfalls eventuell",
+          "unter umständen eventuell",
+          "möglicherweise … könnte",
+          "vielleicht … möglicherweise"
+        ])
+      ]
+    },
+    {
+      id: "de.register.ad-tone",
+      category: "register",
+      weight: 1,
+      minCount: 2,
+      message: "Prospektsprache im Text; sachlich beschreiben, was geschieht.",
+      patterns: [
+        words([
+          "erleben sie",
+          "entdecken sie",
+          "entdecke",
+          "revolutioniert die art",
+          "revolutionieren die art",
+          "ihr partner für",
+          "ihr zuverlässiger partner",
+          "mit leidenschaft",
+          "mit herzblut",
+          "lassen sie sich begeistern",
+          "lass dich begeistern",
+          "kaffeegenuss",
+          "genuss pur"
+        ])
+      ]
+    },
+    {
+      id: "de.register.false-intimacy",
+      category: "register",
+      weight: 2,
+      message: "Behauptete Nähe vor dem Inhalt; Nähe mit eigener Erfahrung oder der konkreten Lage herstellen.",
+      patterns: [words(["hand aufs herz", "seien wir ehrlich", "mal ehrlich", "wir alle kennen das", "wer kennt das nicht", "kennen wir alle", "wir alle wissen"])]
+    },
+    {
+      id: "de.register.announcement-gush",
+      category: "register",
+      weight: 2,
+      message: "Aufgedrehte Ankündigung; die Nachricht selbst in den ersten Satz stellen.",
+      patterns: [
+        words([
+          "große neuigkeiten",
+          "grosse neuigkeiten",
+          "tolle neuigkeiten",
+          "wir haben tolle neuigkeiten",
+          "ich freue mich riesig",
+          "freue* … mitteilen zu können",
+          "freue* … bekannt zu geben",
+          "freue* … bekanntzugeben",
+          "stolz … verkünden",
+          "ich kann es kaum erwarten"
+        ])
+      ]
+    },
+    {
+      id: "de.quotes.straight-double",
+      category: "quotes",
+      weight: 2,
+      message: "Gerade Anführungszeichen im deutschen Text; „…“ (in der Schweiz «…») setzen.",
+      patterns: [/(?<![\p{L}\p{N}="])"[^"\n]{1,200}"(?![\p{L}\p{N}])/u]
+    },
+    {
+      id: "de.quotes.english-curly",
+      category: "quotes",
+      weight: 2,
+      message: "Englische Anführungszeichen “…”; im Deutschen öffnet das Zeichen unten: „…“.",
+      patterns: [/(?<![\p{L}\p{N}.,;:!?…)\]„])“[^“”„\n]{1,200}?[”“]/u, /(?<![\p{L}\p{N}])‘[^‘’‚\n]{1,60}’(?![\p{L}])/u]
+    },
+    {
+      id: "de.quotes.mismatched",
+      category: "quotes",
+      weight: 2,
+      message: "Öffnendes und schließendes Anführungszeichen passen nicht zusammen; „…“ vollständig setzen.",
+      patterns: [/„[^“”"„\n]{1,200}?[”"]/u]
+    },
+    {
+      id: "de.quotes.spaced-guillemets",
+      category: "quotes",
+      weight: 1,
+      message: "Guillemets mit Leerzeichen sind französisch; im Deutschen und in der Schweiz ohne Leerzeichen setzen: «…».",
+      patterns: [/«[ \t  ][^»\n]{1,200}?[ \t  ]»/u]
+    },
+    {
+      kind: "mix",
+      id: "de.quotes.de-ch-style",
+      category: "quotes",
+      weight: 2,
+      message: "Anführungszeichen gemischt: {side} hier, sonst {other}; eine Konvention pro Text, in der Schweiz «…».",
+      sides: [
+        { label: "„…“ oder »…«", variants: ["de-DE", "de-AT"], patterns: [/„[^“„\n]{1,200}“/u, /»[^«»\n]{1,200}«/u] },
+        { label: "«…»", variants: ["de-CH"], patterns: [/«[^«»\n]{1,200}»/u] }
+      ]
+    },
+    {
+      id: "de.quotes.genitive-apostrophe",
+      category: "quotes",
+      weight: 1,
+      message: "Englischer Genitiv-Apostroph; „Peters Café“ schreiben, den Apostroph nur nach s, ß, x oder z.",
+      patterns: [new RegExp(`${B}\\p{Lu}\\p{Ll}+['’]s(?=[ \\t]+\\p{Lu})`, "u")]
+    },
+    {
+      id: "de.variants.eszett-ch",
+      category: "variants",
+      weight: 2,
+      variants: ["de-CH"],
+      message: "In der Schweiz gibt es kein ß; durchgehend ss schreiben („Strasse“, „gross“).",
+      patterns: [/ß/u]
+    },
+    {
+      kind: "mix",
+      id: "de.variants.januar-jaenner",
+      category: "variants",
+      weight: 2,
+      message: "Monatsname gemischt: {side} hier, sonst {other}; in Österreich „Jänner“, sonst „Januar“ durchziehen.",
+      sides: [
+        { label: "Jänner", variants: ["de-AT"], patterns: [words(["jänner"])] },
+        { label: "Januar", variants: ["de-DE", "de-CH"], patterns: [words(["januar"])] }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "de.variants.at-vocabulary",
+      category: "variants",
+      weight: 2,
+      message: "Wortschatz gemischt: {side} hier, sonst {other}; bei einer Variante bleiben.",
+      sides: [
+        {
+          label: "österreichisch",
+          variants: ["de-AT"],
+          patterns: [words(["paradeiser", "erdäpfel", "erdapfel", "sackerl", "schlagobers", "obers", "semmel", "semmeln", "topfen", "marille", "marillen", "karfiol", "kren", "heuer", "matura", "gehsteig"])]
+        },
+        {
+          label: "bundesdeutsch",
+          variants: ["de-DE"],
+          patterns: [words(["tomate", "tomaten", "kartoffel", "kartoffeln", "tüte", "tüten", "sahne", "brötchen", "quark", "aprikose", "aprikosen", "blumenkohl", "meerrettich", "abitur", "bürgersteig"])]
+        }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "de.variants.ch-vocabulary",
+      category: "variants",
+      weight: 2,
+      message: "Wortschatz gemischt: {side} hier, sonst {other}; für die Schweiz „Velo“, „parkieren“, „grillieren“ durchziehen.",
+      sides: [
+        {
+          label: "schweizerisch",
+          variants: ["de-CH"],
+          patterns: [words(["velo", "velos", "velofahr*", "parkieren", "parkiert", "parkierte", "parkierten", "grillieren", "grilliert", "grillierte", "natel", "trottoir", "znüni", "zvieri", "rüebli", "poulet", "perron", "billett"])]
+        },
+        {
+          label: "nicht schweizerisch",
+          variants: ["de-DE", "de-AT"],
+          patterns: [words(["fahrrad", "fahrräder", "fahrrads", "parken", "parkt", "parkte", "geparkt", "grillen", "grillt", "gegrillt", "bürgersteig", "gehsteig", "bahnsteig", "fahrkarte", "hähnchen"])]
+        }
+      ]
+    },
+    {
+      id: "de.variants.ch-money",
+      category: "variants",
+      weight: 2,
+      variants: ["de-CH"],
+      message: "Frankenbeträge stehen in der Schweiz mit Punkt und oft Apostroph; „CHF 1’200.50“ oder „Fr. 12.50“ schreiben.",
+      patterns: [/(?:CHF|Fr\.)[ \t ]?\d[\d.'’]*,\d{2}/u, /\d[\d.'’]*,\d{2}[ \t ]?(?:CHF|Fr\.|Franken)/u, /\d(?:[ \t ]?)€|€[ \t ]?\d/u]
+    },
+    {
+      kind: "mix",
+      id: "de.variants.perfect-sein-haben",
+      category: "variants",
+      weight: 1,
+      message: "Perfekt von „sitzen“ und „stehen“ gemischt: {side} hier, sonst {other}; im Süden mit „sein“, im Norden mit „haben“.",
+      sides: [
+        {
+          label: "sein-Perfekt",
+          variants: ["de-AT", "de-CH"],
+          patterns: [new RegExp(`${B}(?:bin|bist|ist|sind|seid|war|waren)(?:\\s+[\\p{L}\\p{N}]+){0,4}\\s+(?:gesessen|gestanden)${E}`, "iu")]
+        },
+        {
+          label: "haben-Perfekt",
+          variants: ["de-DE"],
+          patterns: [new RegExp(`${B}(?:habe|hast|hat|haben|habt|hatte|hatten)(?:\\s+[\\p{L}\\p{N}]+){0,4}\\s+gesessen${E}`, "iu")]
+        }
+      ]
+    },
+    {
+      id: "de.formatting.split-compounds",
+      category: "formatting",
+      weight: 2,
+      message: "Zusammensetzung mit Leerzeichen nach englischem Muster; zusammen oder mit Bindestrich schreiben („Kundenservice“, „KI-gestützt“).",
+      patterns: [
+        new RegExp(`${B}(?:Kunden|Software|Marketing|Daten|Sicherheits|Team|Online|Konfigurations|Produkt|Support|Business|Content|Netzwerk|Benutzer|Unternehmens|Qualitäts|Projekt)[ \\t]+(?:Service|Entwicklung|Strategie|Schutz|Update|Meeting|Shop|Management|Manager|Verzeichnis|Datei|Plan|Analyse|Prozess|Center|Bereich|Kampagne|Konto|Lösung|Installation)${E}`, "u"),
+        new RegExp(`${B}(?:KI|IT|EU|PDF|USB)[ \\t]+(?:gestützt|basiert|gesteuert|generiert|gestützte|basierte|gesteuerte|generierte)\\p{L}*${E}`, "u"),
+        new RegExp(`${B}E[ \\t]Mail\\p{L}*${E}`, "u")
+      ]
+    },
+    {
+      id: "de.formatting.summary-heading",
+      category: "formatting",
+      weight: 2,
+      message: "Abschließende Zusammenfassung als eigener Block wiederholt nur; weglassen oder bei langen Berichten an den Anfang stellen.",
+      patterns: [
+        /^[ \t]*#{1,6}[ \t]+(?:Fazit|Zusammenfassung|Schlussfolgerung|Abschließende Gedanken|Die wichtigsten Punkte(?: auf einen Blick)?|Das Wichtigste in Kürze|Key Takeaways)[ \t]*:?[ \t]*$/imu,
+        /^[ \t]*(?:Fazit|Zusammenfassung|Die wichtigsten Punkte auf einen Blick):[ \t]*$/imu
+      ]
+    }
+  ],
+  checks: {
+    rhythm: { message: "{count} Sätze hintereinander mit ähnlicher Länge ({min}–{max} Wörter); kurze und lange Sätze mischen." },
+    paragraphs: { message: "{count} Absätze hintereinander mit fast gleichem Umfang; die Länge nach dem Gewicht des Inhalts richten." },
+    openers: { message: "{count} Sätze hintereinander beginnen mit „{word}“; Zeit, Ort oder Objekt nach vorn stellen." },
+    transitions: {
+      message: "{count} von {total} Sätzen beginnen hier mit einem Bindewort ({list}); nur die behalten, die die Logik braucht.",
+      words: words([
+        "darüber hinaus",
+        "des weiteren",
+        "zudem",
+        "außerdem",
+        "ausserdem",
+        "ferner",
+        "folglich",
+        "somit",
+        "daher",
+        "deshalb",
+        "dennoch",
+        "jedoch",
+        "allerdings",
+        "gleichzeitig",
+        "zusätzlich",
+        "abschließend",
+        "zusammenfassend",
+        "nicht zuletzt",
+        "in diesem zusammenhang",
+        "insgesamt",
+        "letztendlich",
+        "schließlich",
+        "erstens",
+        "zweitens",
+        "drittens"
+      ])
+    },
+    dashes: {
+      message: "{count} Gedankenstriche auf {units} Wörter; die meisten durch Komma, Punkt oder Klammer ersetzen und keinen englischen Geviertstrich verwenden.",
+      pattern: /—|(?<=\S)[ \t]?--[ \t]?(?=\S)|[ \t]–[ \t]/u,
+      per100: 1.2
+    },
+    exclamations: { message: "{count} Ausrufezeichen auf {units} Wörter; in Sachtexten den Punkt setzen." },
+    bold: { message: "{count}-mal Fettdruck auf {units} Wörter; nur das hervorheben, was beim Überfliegen nicht fehlen darf." },
+    boldLead: { message: "{count} Listenpunkte hintereinander beginnen mit einem fetten Etikett; schlichte Sätze lesen sich besser." },
+    emoji: { message: "Emoji als Aufzählungszeichen oder Schmuck; Wörter oder eine schlichte Liste verwenden." },
+    titleCase: {
+      message: "Englische Großschreibung in der Überschrift; nur das erste Wort und Substantive großschreiben.",
+      smallWords: [
+        "der",
+        "die",
+        "das",
+        "den",
+        "dem",
+        "des",
+        "ein",
+        "eine",
+        "einen",
+        "einem",
+        "einer",
+        "eines",
+        "und",
+        "oder",
+        "aber",
+        "für",
+        "mit",
+        "von",
+        "zu",
+        "zum",
+        "zur",
+        "im",
+        "in",
+        "am",
+        "an",
+        "auf",
+        "aus",
+        "bei",
+        "nach",
+        "über",
+        "unter",
+        "vor",
+        "durch",
+        "gegen",
+        "ohne",
+        "um",
+        "bis",
+        "als",
+        "wie",
+        "so",
+        "ist",
+        "sind",
+        "wird",
+        "werden",
+        "hat",
+        "haben",
+        "sich",
+        "nicht",
+        "auch",
+        "noch",
+        "nur",
+        "mehr",
+        "sehr",
+        "vom",
+        "beim",
+        "ins",
+        "ans",
+        "aufs",
+        "dass",
+        "ob",
+        "wenn",
+        "weil",
+        "sollten",
+        "können",
+        "müssen",
+        "unsere",
+        "unser",
+        "mein",
+        "meine",
+        "dein",
+        "deine"
+      ]
+    }
+  }
 };
 var de_default = de;
 
@@ -1451,6 +2492,55 @@ var en = {
       patterns: [words(["when it comes to"])]
     },
     {
+      id: "en.phrases.ease-promise",
+      category: "phrases",
+      weight: 2,
+      message: "Promise that the task is easy. Describe the steps and let the reader judge.",
+      patterns: [words(["it's that simple", "it's that easy", "in just a few clicks", "with just a few clicks", "in a few simple steps", "hassle-free", "effortless", "effortlessly", "simply run", "simply click", "simply connect"])]
+    },
+    {
+      id: "en.phrases.scholarly-filler",
+      category: "phrases",
+      weight: 2,
+      message: "Academic-sounding filler. Say what the study or argument found.",
+      patterns: [words(["sheds light on", "shed light on", "shedding light on", "multifaceted", "a nuanced understanding", "the intricate interplay", "the interplay between", "a comprehensive overview", "a comprehensive study", "this comprehensive"])]
+    },
+    {
+      id: "en.phrases.unsourced-authority",
+      category: "phrases",
+      weight: 2,
+      message: "Authority with no source. Name the study or expert, or keep the claim as your own.",
+      patterns: [words(["experts agree", "experts say", "studies show", "studies have shown", "research shows", "research has shown", "it is widely recognized", "it is widely recognised", "it is widely accepted", "many experts believe", "according to experts", "according to industry leaders"])]
+    },
+    {
+      id: "en.phrases.uplift-closer",
+      category: "phrases",
+      weight: 2,
+      message: "Vague optimism tacked on at the end. Stop at the last fact or the next real event.",
+      patterns: [words(["only time will tell", "paving the way for", "paves the way for", "exciting times lie ahead", "exciting times ahead", "the sky's the limit", "a brighter future", "the future looks bright"])]
+    },
+    {
+      id: "en.phrases.email-padding",
+      category: "phrases",
+      weight: 2,
+      message: "Stock email padding. Open with the reason for writing.",
+      patterns: [words(["i wanted to take a moment to", "i wanted to reach out", "i'm reaching out to", "i am reaching out to", "after careful consideration", "i've gone ahead and", "i have gone ahead and", "thank you for your continued support", "thank you for your patience and understanding", "thank you for your continued hard work"])]
+    },
+    {
+      id: "en.phrases.placeholder",
+      category: "phrases",
+      weight: 3,
+      message: "Unfilled template placeholder. Fill it in with a real value or point it out.",
+      patterns: [/\[(?:Your|Insert|Recipient|Company|Client|Manager)['’ ]?[^\]\n]{0,30}\]/iu]
+    },
+    {
+      id: "en.phrases.list-signposts",
+      category: "phrases",
+      weight: 2,
+      message: "Ranking signpost with no reason behind it. Start the point with its content.",
+      patterns: [words(["first and foremost", "last but not least", "another important factor to consider", "another key factor to consider", "one key aspect to consider", "another key aspect"])]
+    },
+    {
       id: "en.structures.not-x-but-y",
       category: "structures",
       weight: 3,
@@ -1563,6 +2653,34 @@ var en = {
       patterns: [/(?<![\p{L}\p{N}-])\p{L}[\p{Ll}'’-]{2,},\s+\p{Ll}[\p{Ll}'’-]{2,},?\s+(?:and|or)\s+\p{Ll}[\p{Ll}'’-]{2,}(?![\p{L}\p{N}])/u]
     },
     {
+      id: "en.structures.denial-pair",
+      category: "structures",
+      weight: 2,
+      message: "Two-sentence denial (“It’s not X. It’s Y.”). Make the positive claim.",
+      patterns: [atStart(`(?:It|This|That)(?:['’]s\\s+not|\\s+is\\s+not|\\s+isn['’]t)\\s+[^.!?\\n]{1,50}?[.!]\\s+(?:It|This|That)(?:['’]s|\\s+is)\\s`)]
+    },
+    {
+      id: "en.rhythm.paragraph-moral",
+      category: "rhythm",
+      weight: 2,
+      message: "Lesson tacked onto the paragraph. End on the last fact or detail.",
+      patterns: [words(["it's a reminder that", "it is a reminder that", "this is a reminder that", "and that's what makes", "and that is what makes", "in the end, it's all about", "at its core, it's about", "at the end of the day, it's about"])]
+    },
+    {
+      id: "en.punctuation.colon-reveal",
+      category: "punctuation",
+      weight: 2,
+      message: "Colon reveal (“The secret: consistency.”). Write a full sentence with a verb.",
+      patterns: [atStart(`(?:The|Our|My|One)\\s+(?:secret|verdict|catch|lesson|takeaway|twist|reason|formula|trick|difference)\\s*:\\s*[\\p{L}-]+(?:\\s+[\\p{L}-]+){0,3}[.!](?=\\s|$)`)]
+    },
+    {
+      id: "en.punctuation.parenthetical-teaser",
+      category: "punctuation",
+      weight: 2,
+      message: "Chatty parenthetical teaser. Cut it or make it a real clause.",
+      patterns: [words(["(and why it matters)", "(and why it matters!)", "(and how to fix it)", "(and how to fix them)", "(and why you should care)", "(and what to do about it)", "(yes, really)", "(spoiler alert:"])]
+    },
+    {
       id: "en.punctuation.ellipsis-suspense",
       category: "punctuation",
       weight: 1,
@@ -1608,6 +2726,27 @@ var en = {
       patterns: [words(["circle back", "touch base", "move the needle", "low-hanging fruit", "value-add", "drive engagement", "drive growth", "drive results", "drive value", "key stakeholders", "thought leadership", "mission-critical", "deliver value", "at scale", "best practices"])]
     },
     {
+      id: "en.register.support-script",
+      category: "register",
+      weight: 2,
+      message: "Scripted apology or empathy line. Apologize once, for the actual problem.",
+      patterns: [words(["i sincerely apologize for any inconvenience", "apologize for any inconvenience", "apologise for any inconvenience", "apologies for any inconvenience", "i completely understand your frustration", "i understand how frustrating", "your satisfaction is our top priority", "rest assured", "we value your feedback"])]
+    },
+    {
+      id: "en.register.unsolicited-caveat",
+      category: "register",
+      weight: 2,
+      message: "Safety note or life advice nobody asked for. Delete it, or make the warning specific.",
+      patterns: [words(["it's always a good idea to consult", "it is always a good idea to consult", "always consult a professional", "be sure to do your own research", "remember to prioritize your", "remember to prioritise your", "listen to your body and consult"])]
+    },
+    {
+      id: "en.register.reflexive-balance",
+      category: "register",
+      weight: 2,
+      message: "Every judgment hedged into a draw. If the text reaches a view, state it.",
+      patterns: [words(["there are pros and cons to both", "both have their strengths", "depends on your specific needs", "depends on your individual needs", "depends on your unique needs", "there is no one-size-fits-all", "there's no one-size-fits-all", "the choice is ultimately yours"])]
+    },
+    {
       kind: "mix",
       id: "en.quotes.straight-and-curly",
       category: "quotes",
@@ -1635,7 +2774,7 @@ var en = {
       weight: 1,
       variants: ["en-US"],
       message: "US style puts the comma or period inside the closing quote.",
-      patterns: [/(?<=\p{L})”[.,](?=\s|$)/u]
+      patterns: [/(?<=\p{L})”[.,](?=\s|$)/u, /(?<=\p{L})"[.,](?=\s|$)/u]
     },
     {
       kind: "mix",
@@ -1766,6 +2905,51 @@ var en = {
       ]
     },
     {
+      kind: "mix",
+      id: "en.variants.us-uk-vocabulary",
+      category: "variants",
+      weight: 1,
+      exceptVariants: ["en-CA"],
+      message: "US and UK vocabulary mixed ({side} here, {other} elsewhere). Use one variant’s everyday words.",
+      sides: [
+        {
+          label: "US vocabulary",
+          variants: ["en-US"],
+          patterns: [words(["gotten", "cell phone", "cellphone", "zip code", "sidewalk", "on the weekend", "math class", "vacation days"])]
+        },
+        {
+          label: "UK vocabulary",
+          variants: ["en-GB", "en-AU", "en-IE", "en-NZ", "en-ZA", "en-IN"],
+          patterns: [words(["whilst", "amongst", "fortnight", "maths", "postcode", "mobile phone", "pavement", "at the weekend"])]
+        }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "en.variants.title-periods",
+      category: "variants",
+      weight: 1,
+      message: "Titles written two ways ({side} here, {other} elsewhere). US style writes Mr. with a period, UK style Mr without one.",
+      sides: [
+        { label: "Mr. / Dr.", variants: ["en-US", "en-CA"], patterns: [/(?<![\p{L}])(?:Mr|Mrs|Ms|Dr)\.(?=\s+\p{Lu})/u] },
+        { label: "Mr / Dr", variants: ["en-GB", "en-AU", "en-IE", "en-NZ", "en-ZA", "en-IN"], patterns: [/(?<![\p{L}])(?:Mr|Mrs|Ms|Dr)(?=\s+\p{Lu})/u] }
+      ]
+    },
+    {
+      id: "en.formatting.title-case-small-words",
+      category: "formatting",
+      weight: 2,
+      message: "Heading capitalizes small words (Of, And, To) that every title-case style keeps lowercase. Use sentence case.",
+      patterns: [/^[ \t]{0,3}#{1,6}[ \t]+(?=[^\n]*?\p{Lu}\p{Ll}+[ \t]+(?:Of|And|Or|Nor|But|To|For|In|On|At|The)[ \t]+\p{Lu})[^\n]+/u]
+    },
+    {
+      id: "en.formatting.takeaways-label",
+      category: "formatting",
+      weight: 2,
+      message: "Boilerplate recap label. If the text already made the points, drop the block.",
+      patterns: [/^[ \t>*-]*(?:Key[ \t]+takeaways?|TL;?DR|In[ \t]+a[ \t]+nutshell|Final[ \t]+thoughts)[ \t]*:/imu]
+    },
+    {
       id: "en.formatting.gerund-heading",
       category: "formatting",
       weight: 2,
@@ -1805,18 +2989,1017 @@ var en = {
 var en_default = en;
 
 // src/packs/es.ts
+var AMERICAS = ["es-419", "es-MX", "es-AR", "es-CO", "es-CL", "es-PE", "es-US"];
+var MONTHS = "Enero|Febrero|Marzo|Abril|Mayo|Junio|Julio|Agosto|Septiembre|Setiembre|Octubre|Noviembre|Diciembre";
+var DAYS = "Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo";
+var LANGS = "Español|Inglés|Francés|Portugués|Alemán|Italiano|Catalán|Gallego|Euskera|Chino|Japonés";
+var NL = "(?![\\p{L}])";
+var ROLE = (() => {
+  const verbs = ["juega", "juegan", "jugar", "jugando", "desempeña", "desempeñan", "desempeñar", "cumple", "cumplen"];
+  const nouns = ["papel", "rol"];
+  const adjs = ["crucial", "fundamental", "clave", "esencial", "vital", "importante", "decisivo", "central", "primordial", "determinante"];
+  const out = [];
+  for (const v of verbs)
+    for (const n of nouns)
+      for (const a of adjs)
+        out.push(`${v} un ${n} ${a}`, `${v} un ${a} ${n}`);
+  return out;
+})();
 var es = {
   code: "es",
   name: "Español",
   englishName: "Spanish",
   variants: ["es-ES", "es-419", "es-MX", "es-AR", "es-CO", "es-CL", "es-PE", "es-US"],
   units: "words",
+  abbreviations: [
+    "sr",
+    "sra",
+    "srta",
+    "sres",
+    "sras",
+    "ud",
+    "uds",
+    "vd",
+    "vds",
+    "ej",
+    "pág",
+    "págs",
+    "núm",
+    "nro",
+    "dr",
+    "dra",
+    "lic",
+    "ing",
+    "arq",
+    "prof",
+    "profa",
+    "etc",
+    "aprox",
+    "av",
+    "avda",
+    "tel",
+    "máx",
+    "mín",
+    "cap",
+    "vol",
+    "dpto",
+    "depto",
+    "admón",
+    "cía",
+    "gral",
+    "ee",
+    "uu"
+  ],
   detect: {
     stopwords: ["el", "la", "los", "las", "del", "que", "y", "en", "un", "una", "por", "con", "para", "es", "se", "no", "su", "al", "lo", "como", "más", "pero", "sus", "le", "ya", "este", "esta", "también", "muy", "sin", "sobre", "hay", "donde", "cuando", "porque", "está", "son", "ser", "tiene", "pueden"],
     hints: /[ñ¿¡]|ción|ciones/u
   },
-  rules: [],
-  checks: {}
+  rules: [
+    {
+      id: "es.phrases.era-opener",
+      category: "phrases",
+      weight: 3,
+      message: "Arranque de época que no dice nada («{match}»); empieza por el hecho o la tesis.",
+      patterns: [
+        words([
+          "en el mundo actual",
+          "en la era digital",
+          "en la era de la información",
+          "en un mundo cada vez más",
+          "en el vertiginoso mundo de",
+          "en el dinámico mundo de",
+          "en el cambiante mundo de",
+          "en los tiempos que corren",
+          "hoy más que nunca",
+          "no es ningún secreto que",
+          "en el contexto actual de",
+          "en la sociedad actual",
+          "en el panorama actual",
+          "vivimos en una época en la que"
+        ])
+      ]
+    },
+    {
+      id: "es.phrases.importance-announcement",
+      category: "phrases",
+      weight: 3,
+      message: "«{match}» anuncia que algo importa en vez de decirlo; quita el marco y di el hecho.",
+      patterns: [
+        words([
+          "es importante destacar",
+          "es importante señalar",
+          "es importante tener en cuenta",
+          "es importante mencionar",
+          "es importante recordar",
+          "es importante resaltar",
+          "es importante subrayar",
+          "cabe destacar",
+          "cabe mencionar",
+          "cabe señalar",
+          "cabe resaltar",
+          "cabe subrayar",
+          "vale la pena mencionar",
+          "vale la pena destacar",
+          "vale la pena señalar",
+          "es fundamental entender",
+          "es crucial entender",
+          "es esencial entender",
+          "no hay que olvidar que",
+          "conviene subrayar que"
+        ])
+      ]
+    },
+    {
+      id: "es.phrases.crucial-role",
+      category: "phrases",
+      weight: 3,
+      message: "«{match}» atribuye importancia sin decir qué hace la cosa; nombra su función concreta.",
+      patterns: [words([...ROLE, "es una pieza clave", "son una pieza clave", "la piedra angular de", "se ha convertido en un pilar"])]
+    },
+    {
+      id: "es.phrases.filler-certainty",
+      category: "phrases",
+      weight: 2,
+      message: "Refuerzo de certeza innecesario («{match}»); quítalo y deja que el dato sostenga la frase.",
+      patterns: [words(["sin lugar a dudas", "sin lugar a duda", "sin duda alguna", "indudablemente", "no cabe duda de que", "es innegable que"])]
+    },
+    {
+      id: "es.phrases.wrap-up",
+      category: "phrases",
+      weight: 2,
+      message: "Cierre de recapitulación («{match}»); termina con la última idea nueva o con lo que hay que hacer.",
+      patterns: [
+        words(["en definitiva", "en resumen", "en conclusión", "en síntesis", "para concluir", "en última instancia", "en pocas palabras", "al final del día", "resumiendo"], { start: true })
+      ]
+    },
+    {
+      id: "es.phrases.immersion",
+      category: "phrases",
+      weight: 3,
+      message: "Metáfora de exploración para cualquier tema («{match}»); usa el verbo literal: explicar, ver, aprender.",
+      patterns: [
+        words([
+          "sumergirnos en",
+          "sumergirse en",
+          "sumérgete en",
+          "nos sumergimos en",
+          "sumerjámonos en",
+          "adentrarnos en",
+          "adentrémonos en",
+          "adéntrate en",
+          "nos adentramos en",
+          "zambullirnos en",
+          "el fascinante mundo de",
+          "explorar el mundo de",
+          "descubre los secretos de",
+          "descubrir los secretos de",
+          "emprender un viaje",
+          "emprende un viaje",
+          "navegar por las complejidades",
+          "navegar las complejidades"
+        ])
+      ]
+    },
+    {
+      id: "es.phrases.unlock-potential",
+      category: "phrases",
+      weight: 2,
+      message: "Promesa sin contenido («{match}»); di qué mejora y cuánto, o usa un verbo llano.",
+      patterns: [
+        words([
+          "desbloquear el potencial",
+          "desbloquea el potencial",
+          "desbloquea todo tu potencial",
+          "desbloquear todo el potencial",
+          "liberar todo el potencial",
+          "libera todo tu potencial",
+          "liberar tu potencial",
+          "al siguiente nivel",
+          "al próximo nivel",
+          "eleva tu experiencia",
+          "elevar tu experiencia"
+        ])
+      ]
+    },
+    {
+      id: "es.phrases.buzzwords",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Jerga de presentación comercial («{match}»); cámbiala por el rasgo concreto o quítala.",
+      patterns: [
+        words([
+          "potenciar",
+          "potenciando",
+          "potencia tu",
+          "potencia tus",
+          "potencie su",
+          "sinergia",
+          "sinergias",
+          "holístico",
+          "holística",
+          "sin fisuras",
+          "solución integral",
+          "soluciones integrales",
+          "experiencia fluida",
+          "propuesta de valor",
+          "disruptivo",
+          "disruptiva",
+          "de vanguardia",
+          "de última generación",
+          "empoderar",
+          "empoderando",
+          "poner en valor",
+          "innovador",
+          "innovadora",
+          "revolucionario",
+          "revolucionaria"
+        ])
+      ]
+    },
+    {
+      id: "es.phrases.vague-quantity",
+      category: "phrases",
+      weight: 2,
+      message: "Cuantificador inflado («{match}»); da el número o enumera sin adorno.",
+      patterns: [words(["un sinfín de", "una amplia gama de", "una amplia variedad de", "una gran variedad de", "un amplio abanico de", "una infinidad de", "un sinnúmero de"])]
+    },
+    {
+      id: "es.phrases.puffery",
+      category: "phrases",
+      weight: 2,
+      message: "Elogio de folleto o calco («{match}»); pon el rasgo que lo justifica o quítalo.",
+      patterns: [
+        words([
+          "una herramienta poderosa",
+          "una poderosa herramienta",
+          "herramienta poderosa y",
+          "un recurso invaluable",
+          "un rico tapiz",
+          "el rico tapiz",
+          "es un testimonio de",
+          "un testimonio vibrante",
+          "son un testimonio de",
+          "un faro de",
+          "una verdadera joya"
+        ])
+      ]
+    },
+    {
+      id: "es.phrases.connectors",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Conector de relleno a principio de frase («{match}»); quítalo si no expresa una relación real.",
+      patterns: [words(["asimismo", "en este sentido", "en este contexto", "dicho esto", "con esto en mente", "teniendo esto en cuenta", "por consiguiente", "de esta manera"], { start: true })]
+    },
+    {
+      id: "es.phrases.tour-guide",
+      category: "phrases",
+      weight: 2,
+      message: "Anuncio del recorrido («{match}»); empieza directamente por el primer punto.",
+      patterns: [
+        words([
+          "en este artículo exploraremos",
+          "en este artículo, exploraremos",
+          "en este artículo vamos a",
+          "en este artículo, vamos a",
+          "a lo largo de este artículo",
+          "a continuación, te presentamos",
+          "a continuación te presentamos",
+          "sin más preámbulos",
+          "echemos un vistazo",
+          "exploremos juntos",
+          "¡empecemos!",
+          "¡comencemos!",
+          "veamos en detalle"
+        ])
+      ]
+    },
+    {
+      id: "es.phrases.chatbot-leftover",
+      category: "phrases",
+      weight: 3,
+      message: "Resto de la conversación con el asistente («{match}»); bórralo.",
+      patterns: [
+        words([
+          "espero que esto te sea útil",
+          "espero que esto le sea útil",
+          "espero que te sea útil",
+          "espero que esta información te sea útil",
+          "espero que esta información le sea útil",
+          "espero que te haya sido útil",
+          "excelente pregunta",
+          "gran pregunta",
+          "como modelo de lenguaje",
+          "como inteligencia artificial",
+          "aquí tienes una versión",
+          "aquí tienes el texto",
+          "aquí tienes el correo",
+          "aquí tienes la versión",
+          "si tienes alguna otra pregunta",
+          "si tiene alguna otra pregunta",
+          "¿quieres que lo adapte",
+          "hasta mi fecha de corte"
+        ]),
+        atStart("¡(?:Claro|Por supuesto|Desde luego|Con gusto)!\\s+Aquí")
+      ]
+    },
+    {
+      id: "es.phrases.template-courtesy",
+      category: "phrases",
+      weight: 2,
+      message: "Fórmula de plantilla o calco de cortesía («{match}»); deja una sola despedida, la del autor.",
+      patterns: [
+        words([
+          "espero que este correo te encuentre bien",
+          "espero que este correo le encuentre bien",
+          "espero que este mensaje te encuentre bien",
+          "no dudes en contactarnos",
+          "no dudes en contactarme",
+          "no dudes en escribirnos",
+          "no dudes en preguntar",
+          "no dude en contactarnos",
+          "no dude en ponerse en contacto",
+          "siéntete libre de",
+          "siéntase libre de",
+          "estamos aquí para ayudarte",
+          "quedamos a tu entera disposición",
+          "quedo a tu entera disposición",
+          "quedamos a su entera disposición",
+          "te deseamos un excelente día",
+          "que tengas un excelente día"
+        ])
+      ]
+    },
+    {
+      id: "es.phrases.intensifiers",
+      category: "phrases",
+      weight: 1,
+      minCount: 3,
+      message: "Intensificadores en serie («{match}»); quita el adverbio o usa uno corriente.",
+      patterns: [words(["increíblemente", "extremadamente", "verdaderamente", "sumamente", "significativamente", "drásticamente", "de manera significativa", "altamente", "realmente"])]
+    },
+    {
+      id: "es.phrases.poster-moral",
+      category: "phrases",
+      weight: 3,
+      message: "Moraleja de póster («{match}»); cierra con un dato, una consecuencia o una instrucción.",
+      patterns: [
+        words([
+          "el futuro es prometedor",
+          "el futuro ya está aquí",
+          "las posibilidades son infinitas",
+          "el límite lo pones tú",
+          "solo el tiempo lo dirá",
+          "sólo el tiempo lo dirá",
+          "el momento es ahora",
+          "juntos podemos lograrlo",
+          "y eso marca la diferencia",
+          "y eso lo cambia todo",
+          "es la clave del éxito"
+        ])
+      ]
+    },
+    {
+      id: "es.structures.not-only",
+      category: "structures",
+      weight: 2,
+      message: "Contraste de doble tiempo («{match}»); afirma lo segundo o une ambas cosas con «y».",
+      patterns: [
+        words(["no solo … sino", "no sólo … sino", "no se trata solo de … sino", "no se trata de … sino de", "no se trata de … se trata de", "no es solo un … es un", "no es solo una … es una", "no es solo un … es tu", "no es solo una … es tu"])
+      ]
+    },
+    {
+      id: "es.structures.staged-reveal",
+      category: "structures",
+      weight: 3,
+      message: "Pregunta retórica o revelación escenificada («{match}»); da la información en una frase declarativa.",
+      patterns: [
+        atStart("¿(?:El resultado|La clave|Lo mejor|El secreto|La solución|La respuesta|El truco|Lo peor|La razón|El problema|La buena noticia)\\?"),
+        atStart("¿(?:Por qué|Cómo funciona)\\?\\s+(?:Porque|Muy sencillo|Fácil|Simple)"),
+        words(["¿alguna vez te has preguntado", "¿alguna vez se ha preguntado", "imagina un mundo", "¿qué pasaría si te dijera", "¿te suena familiar?", "la respuesta es simple:", "la respuesta es sencilla:", "y aquí viene lo interesante"])
+      ]
+    },
+    {
+      id: "es.structures.ya-sea-que",
+      category: "structures",
+      weight: 2,
+      message: "«Ya sea que…» calca *whether you…*; escribe «tanto si… como si…» o «seas… o…».",
+      patterns: [words(["ya sea que"])]
+    },
+    {
+      id: "es.structures.gerund-tail",
+      category: "structures",
+      weight: 2,
+      message: "Gerundio de remate tras coma («{match}»); usa un verbo conjugado con «y» o una oración nueva.",
+      patterns: [
+        /,\s+(?:convirtiéndose|consolidándose|posicionándose|permitiendo|garantizando|contribuyendo|evidenciando|demostrando|reflejando|subrayando|generando|impulsando|fomentando|potenciando|expandiéndose|logrando)(?![\p{L}])/iu
+      ]
+    },
+    {
+      id: "es.structures.periphrastic-passive",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Pasiva con «ser» («{match}»); usa la voz activa o la pasiva refleja («se publicó»).",
+      patterns: [/(?<![\p{L}])(?:fue|fueron|ha\s+sido|han\s+sido|será|serán|es|son)\s+\p{Ll}{3,20}(?:ado|ido|ada|ida|ados|idos|adas|idas)\s+por(?![\p{L}])/iu]
+    },
+    {
+      id: "es.structures.nominalization",
+      category: "structures",
+      weight: 2,
+      message: "Verbo comodín más sustantivo («{match}»); usa el verbo pleno (revisar, pagar, evaluar).",
+      patterns: [
+        /(?<![\p{L}])(?:realiz\p{Ll}{0,8}|llev\p{Ll}{0,8}\s+a\s+cabo|efectu\p{Ll}{0,8}|proced\p{Ll}{0,8}\s+a)\s+(?:la|el|una|un)\s+\p{Ll}{2,20}(?:ción|ciones|miento|mientos|aje)(?![\p{L}])/iu,
+        words(["hacer entrega de", "hacemos entrega de", "se ha procedido a", "se procederá a", "se procedió a"])
+      ]
+    },
+    {
+      id: "es.structures.calques",
+      category: "structures",
+      weight: 2,
+      message: "Calco del inglés («{match}»); usa la forma española: desempeñar una función, tener sentido, solicitar, darse cuenta.",
+      patterns: [
+        words([
+          "jugar un rol",
+          "juega un rol",
+          "juegan un rol",
+          "jugando un rol",
+          "hacer sentido",
+          "hace sentido",
+          "hacen sentido",
+          "hace mucho sentido",
+          "tomar lugar",
+          "toma lugar",
+          "tomó lugar",
+          "tomará lugar",
+          "hacer la diferencia",
+          "hace la diferencia",
+          "tomar acción",
+          "tomar ventaja de",
+          "aplicar para un",
+          "aplicar para una",
+          "aplicó para un",
+          "aplica para un puesto",
+          "aplicar a un puesto",
+          "realizó que",
+          "realicé que",
+          "realizaron que",
+          "realizamos que",
+          "al final del día"
+        ])
+      ]
+    },
+    {
+      id: "es.structures.prepositional-calques",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Muletilla preposicional («{match}»); escribe «en», «según», «para» o «en cuanto a».",
+      patterns: [words(["a nivel de", "en base a", "en orden a", "en términos de"])]
+    },
+    {
+      id: "es.structures.basado-en",
+      category: "structures",
+      weight: 2,
+      message: "«{match}» traduce *based*; escribe «con sede en», «en la nube», «a partir de datos».",
+      patterns: [
+        /(?<![\p{L}])basad[oa]s?\s+en\s+(?=\p{Lu})/u,
+        words(["basado en datos", "basada en datos", "basados en datos", "basado en la nube", "basada en la nube", "basado en plantas", "basada en plantas", "basada en suscripciones", "basado en suscripciones"])
+      ]
+    },
+    {
+      id: "es.structures.needless-possessive",
+      category: "structures",
+      weight: 2,
+      message: "Posesivo innecesario («{match}»); con partes del cuerpo y objetos de dueño claro, usa el artículo.",
+      patterns: [words(["levanta tu mano", "levantar tu mano", "lávate tus manos", "lava tus manos", "cierra tus ojos", "abre tus ojos", "abre tu boca", "su teléfono de su bolsillo", "de su bolsillo", "pulsa tu botón"])]
+    },
+    {
+      id: "es.structures.el-mismo",
+      category: "structures",
+      weight: 2,
+      message: "«{match}» como pronombre es burocrático; usa un pronombre, un posesivo o nada.",
+      patterns: [/(?<![\p{L}])(?:del|al|de\s+la|a\s+la|de\s+los|de\s+las)\s+mism[oa]s?(?=\s*[.,;:)])/iu]
+    },
+    {
+      id: "es.structures.intro-infinitive",
+      category: "structures",
+      weight: 2,
+      message: "Infinitivo sin verbo principal («{match}»); conjuga el verbo o di directamente el hecho.",
+      patterns: [
+        atStart("(?:Por último|Finalmente|Para terminar|Por otra parte|Por otro lado),\\s+(?:destacar|señalar|recordar|decir|mencionar|añadir|indicar|comentar|subrayar)\\s+que"),
+        atStart("(?:Destacar|Señalar|Recordar|Mencionar|Añadir|Indicar|Subrayar)\\s+(?:también|además)\\s+que")
+      ]
+    },
+    {
+      id: "es.structures.que-galicado",
+      category: "structures",
+      weight: 1,
+      message: "Estructura enfática con «que» («{match}»); escribe «por eso», «cuando» o «donde».",
+      patterns: [words(["es por eso que", "es por esto que", "es por ello que", "es aquí que", "es así que"]), /(?<![\p{L}])fue\s+en\s+\d{4}\s+que(?![\p{L}])/iu]
+    },
+    {
+      id: "es.structures.triads",
+      category: "structures",
+      weight: 1,
+      minCount: 3,
+      per100: 0.6,
+      message: "Tríadas una y otra vez; deja los elementos que informan, dos o cuatro también valen.",
+      patterns: [/(?<![\p{L}\p{N}-])\p{L}\p{Ll}{2,20},\s+\p{Ll}{3,20},?\s+(?:y|e|o|u)\s+\p{Ll}{3,20}(?![\p{L}\p{N}])/u]
+    },
+    {
+      id: "es.rhythm.staccato",
+      category: "rhythm",
+      weight: 2,
+      message: "Golpes sueltos de eslogan («{match}»); une los elementos en una frase completa.",
+      patterns: [
+        atStart("Sin\\s+\\p{L}{2,20}(?:\\s+\\p{L}{2,20}){0,2}\\.\\s+Sin\\s+\\p{L}{2,20}"),
+        atStart("Más\\s+\\p{L}{2,20}\\.\\s+Menos\\s+\\p{L}{2,20}"),
+        atStart("\\p{Lu}\\p{Ll}{2,15}\\.\\s+\\p{Lu}\\p{Ll}{2,15}\\.\\s+\\p{Lu}\\p{Ll}{2,15}\\.(?=\\s|$)")
+      ]
+    },
+    {
+      id: "es.punctuation.missing-opening-mark",
+      category: "punctuation",
+      weight: 2,
+      message: "Falta el signo de apertura («{match}»); el español abre con ¿ y ¡ donde empieza la pregunta o la exclamación.",
+      patterns: [atStart("(?<![¿¡])[^¿¡?!.\\n]{1,120}?[?!]")]
+    },
+    {
+      id: "es.punctuation.english-dash",
+      category: "punctuation",
+      weight: 2,
+      message: "Raya pegada a la inglesa («{match}»); en español: «palabra —inciso— palabra», o una coma.",
+      patterns: [/(?<=[\p{L}\p{N}])—(?=[\p{L}\p{N}])/u]
+    },
+    {
+      id: "es.punctuation.hyphen-as-dash",
+      category: "punctuation",
+      weight: 1,
+      message: "Guion o semirraya usados como raya («{match}»); usa dos puntos, coma o la raya «—».",
+      patterns: [/(?<=\p{L}[,.]?)[ \t][-–][ \t](?=\p{L})/u]
+    },
+    {
+      id: "es.punctuation.serial-comma",
+      category: "punctuation",
+      weight: 2,
+      message: "Coma serial antes de «y» u «o» («{match}»); en español la enumeración se cierra sin coma.",
+      patterns: [/(?<![\p{L}])\p{L}{2,20}(?:\s\p{L}{2,20})?,\s\p{L}{2,20}(?:\s\p{L}{2,20})?,\s(?:y|e|o|u)\s\p{L}{2,20}/u]
+    },
+    {
+      id: "es.punctuation.capital-after-colon",
+      category: "punctuation",
+      weight: 1,
+      minCount: 2,
+      message: "Mayúscula tras dos puntos («{match}»); en español se sigue en minúscula, salvo citas y saludos.",
+      patterns: [/(?<!^[ \t]*(?:#{1,6}|[Aa]sunto)[^\n]*)(?<=\p{Ll}): \p{Lu}\p{Ll}+/mu]
+    },
+    {
+      id: "es.punctuation.capitalised-dates",
+      category: "punctuation",
+      weight: 2,
+      message: "Mayúscula a la inglesa («{match}»); meses, días e idiomas van en minúscula.",
+      patterns: [
+        new RegExp(`(?<=(?:\\d{1,2}\\s+de|en|entre|hasta|desde|(?:${MONTHS})\\s+y)\\s+)(?:${MONTHS})${NL}`, "u"),
+        new RegExp(`(?<=(?:el|del|al|los|próximo|este|cada|hasta\\s+el)\\s+)(?:${DAYS})${NL}`, "u"),
+        new RegExp(`(?<=(?:en|hablamos|habla|hablan|idioma|al|del|traducir\\s+al)\\s+)(?:${LANGS})${NL}`, "u")
+      ]
+    },
+    {
+      id: "es.punctuation.foreign-spacing",
+      category: "punctuation",
+      weight: 2,
+      message: "Espacio antes del signo («{match}»); en español ?, !, : y ; van pegados a la palabra.",
+      patterns: [/(?<=\p{L}) [?!:;](?=\s|$)/u]
+    },
+    {
+      id: "es.punctuation.ellipsis",
+      category: "punctuation",
+      weight: 1,
+      message: "Puntos suspensivos mal usados («{match}»); «etc.» no los lleva y van pegados a la palabra.",
+      patterns: [/(?<![\p{L}])etc(?:\.{2,}|…)/iu, /(?<=\p{L}) (?:\.\.\.|…)(?=\s|$)/u, words(["y eso no es todo…", "y eso no es todo...", "pero hay más…", "pero hay más..."])]
+    },
+    {
+      kind: "mix",
+      id: "es.register.tu-usted",
+      category: "register",
+      weight: 2,
+      message: "Tratamiento mezclado: {side} aquí, {other} en el resto del texto; elige uno y mantenlo.",
+      sides: [
+        {
+          label: "tú",
+          patterns: [
+            words([
+              "puedes",
+              "tienes",
+              "quieres",
+              "necesitas",
+              "prefieres",
+              "deseas",
+              "contigo",
+              "escríbenos",
+              "llámanos",
+              "envíame",
+              "dímelo",
+              "te agradecería",
+              "si te parece",
+              "tus comentarios",
+              "te adjunto",
+              "tu cuenta",
+              "entrenes",
+              "tendrás",
+              "podrás"
+            ])
+          ]
+        },
+        {
+          label: "usted",
+          patterns: [
+            words([
+              "usted",
+              "le agradecería",
+              "no dude",
+              "póngase",
+              "contáctenos",
+              "escríbanos",
+              "llámenos",
+              "si lo desea",
+              "si lo prefiere",
+              "si usted",
+              "sus comentarios",
+              "le adjunto",
+              "le enviaremos"
+            ])
+          ]
+        }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "es.register.vos-tu",
+      category: "register",
+      weight: 2,
+      message: "Voseo a medias: {side} aquí, {other} en el resto; en un texto rioplatense, voseo completo.",
+      sides: [
+        { label: "vos", variants: ["es-AR"], patterns: [words(["querés", "podés", "tenés", "sabés", "preferís", "escribinos", "consultá", "registrate", "mirá", "fijate", "decime", "necesitás", "contanos", "llamanos"])] },
+        { label: "tú", patterns: [words(["quieres", "puedes", "tienes", "sabes", "prefieres", "escríbenos", "regístrate", "fíjate", "dime", "necesitas", "cuéntanos", "llámanos"])] }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "es.register.vosotros-ustedes",
+      category: "register",
+      weight: 2,
+      message: "Plural mezclado: {side} aquí, {other} en el resto; en España, vosotros para el trato de confianza, en América, ustedes.",
+      sides: [
+        {
+          label: "vosotros",
+          variants: ["es-ES"],
+          patterns: [
+            words(["vosotros", "vosotras", "vuestro", "vuestra", "vuestros", "vuestras", "os esperamos", "os enviaremos", "os invitamos", "os animamos"]),
+            /(?<![\p{L}])\p{L}{2,15}(?:áis|éis)(?![\p{L}])/u
+          ]
+        },
+        { label: "ustedes", variants: AMERICAS, patterns: [words(["ustedes", "los esperamos", "les enviaremos", "las esperamos"])] }
+      ]
+    },
+    {
+      id: "es.register.servile",
+      category: "register",
+      weight: 2,
+      message: "Cortesía inflada («{match}»); una disculpa breve y concreta basta.",
+      patterns: [
+        words([
+          "lamentamos profundamente",
+          "lamentamos sinceramente",
+          "cualquier inconveniente que esto",
+          "agradecemos enormemente",
+          "le recordamos amablemente",
+          "te recordamos amablemente",
+          "le rogamos amablemente",
+          "les recordamos amablemente",
+          "su satisfacción es nuestra máxima prioridad",
+          "tu satisfacción es nuestra máxima prioridad",
+          "su satisfacción es nuestra prioridad",
+          "tu satisfacción es nuestra prioridad"
+        ])
+      ]
+    },
+    {
+      id: "es.register.hedge-stack",
+      category: "register",
+      weight: 2,
+      message: "Atenuadores apilados («{match}»); deja uno, el que exprese la certeza real.",
+      patterns: [
+        words([
+          "podría posiblemente",
+          "podrían posiblemente",
+          "podría sugerir posiblemente",
+          "podrían sugerir posiblemente",
+          "es posible que tal vez",
+          "es posible que quizás",
+          "quizás tal vez",
+          "tal vez quizás",
+          "generalmente suele",
+          "generalmente suelen",
+          "en cierta medida, podría",
+          "hasta cierto punto, quizá",
+          "parece indicar que podría"
+        ])
+      ]
+    },
+    {
+      id: "es.register.template-empathy",
+      category: "register",
+      weight: 2,
+      message: "Empatía de plantilla («{match}»); reconoce el problema en una frase concreta y pasa a la solución.",
+      patterns: [
+        words([
+          "entiendo perfectamente tu frustración",
+          "entendemos perfectamente tu frustración",
+          "entiendo perfectamente su frustración",
+          "entendemos perfectamente su frustración",
+          "es totalmente comprensible que",
+          "es completamente comprensible que",
+          "tu pregunta es muy válida",
+          "es completamente normal sentirse así"
+        ])
+      ]
+    },
+    {
+      id: "es.register.bureaucratese",
+      category: "register",
+      weight: 2,
+      message: "Fórmula de oficio administrativo («{match}»); usa el registro del resto del texto: «Te escribo para…».",
+      patterns: [words(["por medio de la presente", "sirva la presente", "me dirijo a usted con el fin de", "me dirijo a ti", "adjunto le remito", "sin otro particular", "en relación con lo anteriormente expuesto"])]
+    },
+    {
+      id: "es.register.hype",
+      category: "register",
+      weight: 2,
+      message: "Bombo publicitario («{match}»); conserva la promesa y quita el decorado.",
+      patterns: [words(["¡prepárate para", "prepárate para vivir", "sin precedentes", "cambiará tu vida", "cambiará tu forma de", "único en su clase", "nunca antes visto", "el mejor del mercado", "tendencia imparable"])]
+    },
+    {
+      id: "es.register.announcement-gush",
+      category: "register",
+      weight: 2,
+      message: "Arranque efusivo de anuncio («{match}»); empieza por la noticia.",
+      patterns: [
+        words([
+          "quiero compartir con ustedes",
+          "quiero compartir con vosotros",
+          "quiero compartir contigo",
+          "me complace anunciar",
+          "me complace informarte",
+          "me complace informarle",
+          "me complace compartir",
+          "estoy emocionado de anunciar",
+          "estoy emocionada de anunciar",
+          "nos complace anunciar",
+          "estamos encantados de anunciar",
+          "me tiene increíblemente emocionada",
+          "me tiene increíblemente emocionado"
+        ])
+      ]
+    },
+    {
+      kind: "mix",
+      id: "es.quotes.systems",
+      category: "quotes",
+      weight: 1,
+      message: "Comillas mezcladas: {side} aquí, {other} en el resto del texto; usa un solo sistema.",
+      sides: [
+        { label: "angulares «»", variants: ["es-ES"], patterns: [/«[^»\n]{1,200}»/u] },
+        { label: "inglesas “”", patterns: [/(?<!«[^»\n]{0,200})“[^”\n]{1,200}”/u] },
+        { label: 'rectas ""', patterns: [/(?<![\p{L}\p{N}])"[^"\n]{1,200}"(?![\p{L}\p{N}])/u] }
+      ]
+    },
+    {
+      id: "es.quotes.punctuation-inside",
+      category: "quotes",
+      weight: 2,
+      message: "Punto o coma dentro de la cita («{match}»); en español van después de la comilla de cierre.",
+      patterns: [/(?<=\p{L})[.,](?=[”»])/u]
+    },
+    {
+      id: "es.quotes.inner-spaces",
+      category: "quotes",
+      weight: 2,
+      message: "Espacios dentro de las comillas angulares («{match}»); en español las comillas van pegadas al texto.",
+      patterns: [/«[  ]+(?=\S)|(?<=\S)[  ]+»/u]
+    },
+    {
+      id: "es.quotes.same-mark-nesting",
+      category: "quotes",
+      weight: 2,
+      message: "Comillas del mismo tipo anidadas; el orden es «“‘’”».",
+      patterns: [/«[^»\n]{0,200}«/u]
+    },
+    {
+      kind: "mix",
+      id: "es.variants.vocabulary",
+      category: "variants",
+      weight: 2,
+      message: "Vocabulario de dos variantes: {side} aquí, {other} en el resto del texto; pasa todo a una.",
+      sides: [
+        {
+          label: "es-ES",
+          variants: ["es-ES"],
+          patterns: [
+            words([
+              "ordenador",
+              "ordenadores",
+              "ordenador portátil",
+              "el móvil",
+              "tu móvil",
+              "del móvil",
+              "al móvil",
+              "vuestro móvil",
+              "su móvil",
+              "coche",
+              "coches",
+              "conducir",
+              "conduzcas",
+              "conduces",
+              "aparcar",
+              "aparcamiento",
+              "zumo",
+              "gafas",
+              "patata",
+              "patatas",
+              "melocotón"
+            ])
+          ]
+        },
+        {
+          label: "es-419",
+          variants: AMERICAS,
+          patterns: [
+            words([
+              "computadora",
+              "computadoras",
+              "computador",
+              "celular",
+              "celulares",
+              "manejar",
+              "manejes",
+              "manejas",
+              "estacionar",
+              "estacionamiento",
+              "jugo",
+              "anteojos",
+              "laptop",
+              "durazno",
+              "platicar",
+              "ahorita",
+              "carro",
+              "carros"
+            ])
+          ]
+        }
+      ]
+    },
+    {
+      id: "es.variants.coger",
+      category: "variants",
+      weight: 2,
+      variants: AMERICAS,
+      message: "«{match}» es vulgar en buena parte de América; escribe «tomar» o «agarrar».",
+      patterns: [words(["coger", "coge", "coges", "cogí", "cogió", "cogemos", "cogimos", "cogiendo", "cójalo", "cógelo"])]
+    },
+    {
+      id: "es.variants.americas-interface",
+      category: "variants",
+      weight: 1,
+      variants: ["es-ES"],
+      message: "«{match}» suena americano en un texto para España; escribe «inicia sesión», «entra» o «pulsa».",
+      patterns: [words(["ingrese a", "ingresa a", "ingresar a su cuenta", "ingresar a tu cuenta", "presione el botón", "presiona el botón", "da clic", "dar clic", "dé clic"])]
+    },
+    {
+      id: "es.variants.number-format",
+      category: "variants",
+      weight: 1,
+      variants: ["es-ES", "es-AR", "es-CO", "es-CL"],
+      message: "Número con formato inglés («{match}»); en esta variante la coma es decimal: 3,5 y 1200 o 1.200.",
+      patterns: [/(?<![\p{N}.,])\d{1,3},\d{3}(?![\p{N},])/u, /(?<![\p{N}.,])\d+\.\d{1,2}(?=\s?%)/u]
+    },
+    {
+      id: "es.formatting.closing-heading",
+      category: "formatting",
+      weight: 2,
+      message: "Sección final de relleno; si el texto ya dijo lo importante, quítala.",
+      patterns: [/(?<=^[ \t]{0,3}#{1,6}[ \t]+)(?:En resumen|Conclusión|Conclusiones|Puntos clave|Ideas clave|Reflexiones finales|Para terminar|TL;?DR)[ \t]*:?[ \t]*$/imu]
+    },
+    {
+      id: "es.formatting.guide-heading",
+      category: "formatting",
+      weight: 2,
+      message: "Título de plantilla («{match}»); basta un título llano que nombre el tema.",
+      patterns: [/(?<=^[ \t]{0,3}#{1,6}[ \t]+[^\n]{0,60}?)(?:todo lo que necesitas saber|guía completa|guía definitiva|la guía definitiva)(?![\p{L}])/imu]
+    },
+    {
+      id: "es.formatting.hashtag-stack",
+      category: "formatting",
+      weight: 1,
+      message: "Ristra de etiquetas al final; deja, como mucho, las dos que el autor usaría.",
+      patterns: [/(?<![\p{L}\p{N}#])#\p{L}[\p{L}\p{N}_]{1,30}[ \t]+#\p{L}[\p{L}\p{N}_]{1,30}[ \t]+#\p{L}[\p{L}\p{N}_]{1,30}/u]
+    }
+  ],
+  checks: {
+    rhythm: { message: "{count} frases seguidas de longitud parecida ({min}–{max} palabras); alterna frases cortas y largas." },
+    paragraphs: { message: "{count} párrafos seguidos casi del mismo tamaño; deja que la extensión siga al contenido." },
+    openers: { message: "{count} frases seguidas empiezan por «{word}»; varía el arranque." },
+    transitions: {
+      message: "{count} de {total} frases de este párrafo empiezan con un conector ({list}); deja solo los que pide la lógica.",
+      words: words([
+        "además",
+        "asimismo",
+        "sin embargo",
+        "no obstante",
+        "por otro lado",
+        "por otra parte",
+        "en este sentido",
+        "en este contexto",
+        "por lo tanto",
+        "por consiguiente",
+        "en consecuencia",
+        "de esta manera",
+        "de este modo",
+        "dicho esto",
+        "finalmente",
+        "por último",
+        "en definitiva",
+        "en resumen",
+        "en conclusión",
+        "igualmente",
+        "del mismo modo",
+        "por ende",
+        "así pues"
+      ])
+    },
+    dashes: {
+      message: "{count} rayas a la inglesa en {units} palabras; en español la raya va «palabra —inciso— palabra», y casi siempre basta una coma.",
+      pattern: /(?<=[\p{L}\p{N}])—(?=[\p{L}\p{N}])|(?<=\S)[ \t][—–][ \t](?=\S)/u,
+      minCount: 2,
+      per100: 0.5
+    },
+    exclamations: { message: "{count} exclamaciones en {units} palabras; deja una como mucho." },
+    bold: { message: "Negrita {count} veces en {units} palabras; resérvala para lo único que el lector no debe saltarse." },
+    boldLead: { message: "{count} elementos seguidos empiezan con una etiqueta en negrita; a menudo se leen mejor como frases llanas." },
+    emoji: { message: "Emojis como viñetas o adorno; usa palabras o una lista normal." },
+    titleCase: {
+      message: "Mayúsculas de título a la inglesa; en español solo llevan mayúscula la primera palabra y los nombres propios.",
+      smallWords: [
+        "a",
+        "al",
+        "ante",
+        "bajo",
+        "con",
+        "contra",
+        "de",
+        "del",
+        "desde",
+        "e",
+        "el",
+        "en",
+        "entre",
+        "hacia",
+        "hasta",
+        "la",
+        "las",
+        "lo",
+        "los",
+        "ni",
+        "o",
+        "para",
+        "por",
+        "que",
+        "se",
+        "según",
+        "sin",
+        "sobre",
+        "su",
+        "sus",
+        "tu",
+        "tus",
+        "mi",
+        "mis",
+        "u",
+        "un",
+        "una",
+        "unos",
+        "unas",
+        "y",
+        "es",
+        "como",
+        "más"
+      ],
+      contentRatio: 0.75
+    }
+  }
 };
 var es_default = es;
 
@@ -1825,50 +4008,3264 @@ var fr = {
   code: "fr",
   name: "Français",
   englishName: "French",
-  variants: ["fr-FR", "fr-BE", "fr-CH", "fr-CA", "fr-LU"],
+  variants: ["fr-FR", "fr-BE", "fr-CH", "fr-CA"],
+  defaultVariant: "fr-FR",
   units: "words",
+  abbreviations: [
+    "m",
+    "mm",
+    "mme",
+    "mmes",
+    "mlle",
+    "mlles",
+    "dr",
+    "pr",
+    "etc",
+    "cf",
+    "env",
+    "ex",
+    "p",
+    "pp",
+    "av",
+    "apr",
+    "j.-c",
+    "no",
+    "st",
+    "ste",
+    "art",
+    "al",
+    "chap",
+    "fig",
+    "vol",
+    "éd",
+    "coll",
+    "min",
+    "max",
+    "tél",
+    "hab",
+    "ht",
+    "ttc",
+    "cie",
+    "réf",
+    "ann",
+    "suiv"
+  ],
   detect: {
     stopwords: ["le", "la", "les", "des", "du", "et", "est", "que", "qui", "un", "une", "en", "dans", "pour", "pas", "ne", "sur", "au", "aux", "avec", "ce", "ces", "il", "elle", "nous", "vous", "ils", "sont", "mais", "ou", "par", "plus", "son", "sa", "ses", "leur", "cette", "été", "être", "fait", "comme", "tout"],
     hints: /[çœ]|(?<![\p{L}])(?:qu|l|d|j|n|c|s)['’]\p{L}|eau(?!\p{L})|eux(?!\p{L})/u
   },
-  rules: [],
-  checks: {}
+  rules: [
+    {
+      id: "fr.phrases.epoch-opener",
+      category: "phrases",
+      weight: 3,
+      message: "Ouverture sur l'époque qui ne dit rien : commencez par le fait ou la situation précise.",
+      patterns: [
+        words([
+          "dans le monde d'aujourd'hui",
+          "dans le monde actuel",
+          "à l'ère du numérique",
+          "à l'ère du digital",
+          "à l'heure du tout-numérique",
+          "à l'heure du numérique",
+          "dans un monde en constante évolution",
+          "dans un monde en perpétuelle évolution",
+          "dans un monde en pleine mutation",
+          "dans un monde de plus en plus",
+          "dans un contexte en pleine mutation",
+          "dans un contexte en constante évolution",
+          "dans un contexte marqué par",
+          "dans le paysage actuel",
+          "dans un paysage en constante évolution",
+          "dans un environnement en constante évolution"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.importance-announcement",
+      category: "phrases",
+      weight: 3,
+      message: "Formule qui annonce qu'une chose est importante au lieu de la dire : supprimez-la et énoncez le fait.",
+      patterns: [
+        words([
+          "il est important de noter",
+          "il est important de souligner",
+          "il est important de rappeler",
+          "il est important de comprendre",
+          "il est essentiel de noter",
+          "il est essentiel de comprendre",
+          "il est essentiel de souligner",
+          "il est crucial de",
+          "il convient de noter",
+          "il convient de souligner",
+          "il convient de rappeler",
+          "il est à noter que",
+          "il va sans dire",
+          "soulignons que",
+          "notons que"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.crucial-role",
+      category: "phrases",
+      weight: 3,
+      message: "« Joue un rôle crucial » et ses cousins gonflent sans informer : dites ce que la chose fait.",
+      patterns: [
+        /(?<![\p{L}])jou(?:e|es|ent|ait|aient|era|eront|ant|é|er)\s+un\s+rôle\s+(?:crucial|clé|clef|essentiel|central|déterminant|majeur|primordial|fondamental|capital|prépondérant|important)(?![\p{L}])/iu,
+        words([
+          "occupe une place centrale",
+          "occupent une place centrale",
+          "occupe une place de plus en plus centrale",
+          "revêt une importance capitale",
+          "revêt une importance particulière",
+          "constitue un levier",
+          "constituent un levier",
+          "représente un enjeu majeur",
+          "représentent un enjeu majeur"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.dive-in",
+      category: "phrases",
+      weight: 2,
+      message: "Annonce de plan ou invitation à « plonger » (calque de « dive into ») : entrez directement dans le sujet.",
+      patterns: [
+        words([
+          "plongeons dans",
+          "plongeons au cœur",
+          "plongeons maintenant",
+          "plongeons ensemble",
+          "plongez dans l'univers",
+          "plonger dans l'univers",
+          "se plonger dans",
+          "explorons ensemble",
+          "découvrons ensemble",
+          "dans cet article, nous allons",
+          "dans cet article, nous verrons",
+          "sans plus attendre"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.inflating-adjectives",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Adjectif ou adverbe qui gonfle la phrase (« {match} ») : retirez-le ou donnez le détail qui justifie l'éloge.",
+      patterns: [
+        words([
+          "véritable",
+          "véritables",
+          "véritablement",
+          "incontournable",
+          "incontournables",
+          "sans précédent",
+          "hors du commun",
+          "révolutionnaire",
+          "révolutionnaires",
+          "incroyablement",
+          "résolument",
+          "absolument",
+          "fascinant",
+          "fascinante",
+          "captivant",
+          "captivante",
+          "à couper le souffle",
+          "époustouflant*",
+          "riche en enseignements",
+          "de précieux conseils",
+          "une ressource précieuse"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.promise-verbs",
+      category: "phrases",
+      weight: 2,
+      message: "Verbe de promesse marketing (« {match} ») : dites ce qui change, de combien et pour qui.",
+      patterns: [
+        words([
+          "révolutionnez",
+          "révolutionner",
+          "révolutionne",
+          "révolutionnera",
+          "booster",
+          "boostez",
+          "booste",
+          "boostent",
+          "boosté*",
+          "libérez tout",
+          "libérer tout le potentiel",
+          "libérer le potentiel",
+          "libère le potentiel",
+          "libérez le potentiel",
+          "tout le potentiel de",
+          "décuplez",
+          "décupler",
+          "propulsez",
+          "propulser votre",
+          "redéfinir les codes",
+          "redéfinit les codes",
+          "sublimez"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.heart-of",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "« Au cœur de » répété : nommez le lieu ou l'acteur, ou écrivez « au centre de ».",
+      patterns: [words(["au cœur de", "au cœur du", "au cœur des", "au cœur d'", "au coeur de", "au coeur du", "au coeur des"])]
+    },
+    {
+      id: "fr.phrases.filler-metaphors",
+      category: "phrases",
+      weight: 2,
+      message: "Métaphore de remplissage, souvent calquée de l'anglais (« {match} ») : nommez la chose réelle.",
+      patterns: [
+        words([
+          "niché au cœur",
+          "nichée au cœur",
+          "niché au coeur",
+          "nichée au coeur",
+          "paysage numérique",
+          "le paysage actuel",
+          "riche tapisserie",
+          "tapisserie de",
+          "naviguer dans la complexité",
+          "naviguer dans les méandres",
+          "écrin de verdure",
+          "à la croisée des chemins",
+          "l'écosystème des",
+          "un écosystème de"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.coach-calques",
+      category: "phrases",
+      weight: 2,
+      message: "Vocabulaire de coach traduit de l'anglais (« {match} ») : écrivez « accepter », « améliorer », « parcours », ou dites ce qui change.",
+      patterns: [
+        words([
+          "embrasser le changement",
+          "embrassez le changement",
+          "embrasse le changement",
+          "déverrouillez",
+          "déverrouiller votre",
+          "déverrouiller le",
+          "élevez votre",
+          "élever votre expérience",
+          "élevez l'expérience",
+          "la meilleure version de vous-même",
+          "la meilleure version de soi-même",
+          "faire une différence",
+          "fait une différence",
+          "état d'esprit de croissance",
+          "sortez de votre zone de confort"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.connectors",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Connecteur de dissertation en tête de phrase (« {match} ») : la plupart des phrases n'en ont pas besoin.",
+      patterns: [
+        words(["de plus", "en outre", "par ailleurs", "qui plus est", "de surcroît", "au-delà de cet aspect", "en effet", "concrètement", "dès lors", "dans cette optique", "dans ce contexte"], { start: true }),
+        words(["mais ce n'est pas tout", "et ce n'est pas tout"])
+      ]
+    },
+    {
+      id: "fr.phrases.wrap-up",
+      category: "phrases",
+      weight: 2,
+      message: "Formule de conclusion qui annonce un résumé : finissez sur la dernière information utile.",
+      patterns: [
+        words(["en conclusion", "pour conclure", "en somme", "en définitive", "en résumé", "pour résumer", "au final", "somme toute"], { start: true }),
+        words(["vous l'aurez compris", "vous l'avez compris", "tu l'auras compris"])
+      ]
+    },
+    {
+      id: "fr.phrases.call-to-action",
+      category: "phrases",
+      weight: 2,
+      message: "Chute ou appel à l'action passe-partout (« {match} ») : donnez l'action précise, ou arrêtez-vous.",
+      patterns: [
+        words([
+          "n'hésitez pas à",
+          "n'hésitez pas",
+          "n'hésite pas à",
+          "n'hésitez surtout pas",
+          "qu'attendez-vous",
+          "il ne vous reste plus qu'à",
+          "lancez-vous",
+          "à vous de jouer",
+          "l'avenir s'annonce prometteur",
+          "seul l'avenir nous le dira"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.chatbot-leftover",
+      category: "phrases",
+      weight: 3,
+      message: "Reste de conversation avec un assistant : supprimez-le.",
+      patterns: [
+        words([
+          "j'espère que cela vous aide",
+          "j'espère que cela vous sera utile",
+          "j'espère que ces informations vous seront utiles",
+          "j'espère que ça t'aide",
+          "j'espère que cela t'aide",
+          "excellente question",
+          "très bonne question",
+          "voici une version révisée",
+          "voici une version améliorée",
+          "voici le texte réécrit",
+          "voici votre texte",
+          "en tant qu'ia",
+          "en tant que modèle de langage",
+          "souhaitez-vous que je",
+          "voulez-vous que je",
+          "[votre nom]",
+          "[nom de l'entreprise]",
+          "[prénom]"
+        ]),
+        atStart(`(?:Bien\\s+sûr|Absolument|Certainement|Avec\\s+plaisir)\\s*!\\s+Voici`, "iu")
+      ]
+    },
+    {
+      id: "fr.phrases.email-calque",
+      category: "phrases",
+      weight: 3,
+      message: "« Ce message vous trouve bien » calque « this email finds you well » : entrez dans le sujet dès la première ligne.",
+      patterns: [words(["j'espère que ce message vous trouve", "j'espère que ce mail vous trouve", "j'espère que ce courriel vous trouve", "j'espère que ce message te trouve"])]
+    },
+    {
+      id: "fr.phrases.experience-promise",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Promesse d'expérience sans fonction (« {match} ») : dites ce que fait le produit.",
+      patterns: [
+        words([
+          "expérience fluide",
+          "une expérience unique",
+          "en toute sérénité",
+          "en toute simplicité",
+          "en un clin d'œil",
+          "un jeu d'enfant",
+          "clé en main",
+          "alliant performance et",
+          "le meilleur des deux mondes",
+          "tranquillité d'esprit",
+          "synchronisation fluide"
+        ])
+      ]
+    },
+    {
+      id: "fr.phrases.post-opener",
+      category: "phrases",
+      weight: 2,
+      message: "Ouverture de publication de réseau social (« {match} ») : commencez par la nouvelle elle-même.",
+      patterns: [
+        words([
+          "je suis ravi de vous annoncer",
+          "je suis ravie de vous annoncer",
+          "je suis fier de partager",
+          "je suis fière de partager",
+          "je suis fier de vous annoncer",
+          "je suis fière de vous annoncer",
+          "je suis excité de",
+          "je suis excitée de",
+          "nous sommes ravis de vous annoncer",
+          "nous sommes fiers de vous annoncer",
+          "nous sommes excités de",
+          "grande nouvelle",
+          "petite réflexion du jour"
+        ])
+      ]
+    },
+    {
+      id: "fr.structures.not-x-but-y",
+      category: "structures",
+      weight: 3,
+      message: "Contraste mis en scène (« ce n'est pas X, c'est Y ») : affirmez Y directement.",
+      patterns: [
+        /(?<![\p{L}])(?:ce|cela|ça)\s+n['’](?:est|était)\s+pas\s+(?:qu['’]une?|un|une|seulement|simplement|juste|uniquement)\s[^.!?\n]{1,80}?[,;:—–]\s*(?:c['’]est|il\s+s['’]agit)(?![\p{L}])/iu,
+        /(?<![\p{L}])n['’](?:est|était)\s+pas\s+(?:qu['’]une?|un\s+simple|une\s+simple|seulement|juste)\s[^.!?\n]{1,60}?[.!]\s+C['’]est(?![\p{L}])/u,
+        words(["plus qu'un simple", "plus qu'une simple", "il ne s'agit pas seulement de", "il ne s'agit pas simplement de", "loin d'être un simple", "n'est pas une option, c'est"])
+      ]
+    },
+    {
+      id: "fr.structures.not-only",
+      category: "structures",
+      weight: 2,
+      message: "« Non seulement… mais aussi » pour deux éléments ordinaires : reliez-les par « et ».",
+      patterns: [words(["non seulement … mais aussi", "non seulement … mais également", "non seulement … mais encore"])]
+    },
+    {
+      id: "fr.structures.whether-you-are",
+      category: "structures",
+      weight: 2,
+      message: "« Que vous soyez X ou Y » s'adresse à tout le monde : nommez le public réel ou supprimez.",
+      patterns: [
+        /(?<![\p{L}])que\s+(?:vous\s+soyez|tu\s+sois)\s[^.!?\n]{1,60}?\sou\s/iu,
+        words(["qu'il s'agisse de … ou de", "qu'il s'agisse de … ou d'", "que ce soit pour … ou pour"])
+      ]
+    },
+    {
+      id: "fr.structures.staged-reveal",
+      category: "structures",
+      weight: 3,
+      message: "Révélation mise en scène (« Le résultat ? ») : écrivez directement la phrase qui donne l'information.",
+      patterns: [
+        atStart(`(?:Et\\s+)?(?:le|la)\\s+(?:résultat|raison|secret|clé|solution|réponse|problème|bonne\\s+nouvelle|vraie\\s+question|preuve|verdict|conséquence)\\s*\\?`, "iu"),
+        atStart(`Pourquoi\\s*\\?\\s+Parce\\s+que`, "iu"),
+        atStart(`Et\\s+le\\s+meilleur\\s+dans\\s+tout\\s+ça\\s*\\?`, "iu")
+      ]
+    },
+    {
+      id: "fr.structures.rhetorical-opener",
+      category: "structures",
+      weight: 2,
+      message: "Question rhétorique d'accroche (« {match} ») : posez la situation ou répondez directement.",
+      patterns: [
+        words(["vous êtes-vous déjà demandé", "vous êtes vous déjà demandé", "vous vous êtes déjà demandé", "imaginez un monde", "imaginez un instant", "et si je vous disais"], { start: true }),
+        atStart(`Et\\s+si\\s+[^.!?\\n]{2,80}?\\s*\\?`, "iu")
+      ]
+    },
+    {
+      id: "fr.structures.participle-tail",
+      category: "structures",
+      weight: 2,
+      message: "Queue de phrase qui commente (« {match} ») : coupez-la ou faites-en une phrase avec un vrai sujet.",
+      patterns: [
+        /,\s+(?:permettant\s+ainsi|offrant\s+ainsi|contribuant\s+ainsi|renforçant\s+ainsi|garantissant\s+ainsi|favorisant\s+ainsi|soulignant\s+ainsi|réduisant\s+ainsi|témoignant\s+(?:ainsi\s+)?d|ce\s+qui\s+permet(?:tra)?\s+(?:ainsi\s+)?d|ce\s+qui\s+en\s+fait\s+une?)/iu
+      ]
+    },
+    {
+      id: "fr.structures.nominalisation",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Nominalisation qui cache l'action (« {match} ») : revenez au verbe et à un sujet.",
+      patterns: [words(["la mise en place de", "la mise en place d'", "la mise en œuvre de", "la prise en compte de", "procéder à la", "procéder au", "effectuer une analyse", "réaliser une analyse", "l'amélioration de la qualité"])]
+    },
+    {
+      id: "fr.structures.agentless-passive",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Passif ou impersonnel sans agent (« {match} ») : dites qui agit, ou passez à l'actif.",
+      patterns: [
+        words([
+          "il a été décidé",
+          "il a été convenu",
+          "une attention particulière a été portée",
+          "des mesures ont été mises en place",
+          "il est demandé aux",
+          "il est recommandé de",
+          "il est conseillé de",
+          "il a été constaté"
+        ])
+      ]
+    },
+    {
+      id: "fr.structures.ainsi-que",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      per100: 0.8,
+      message: "« Ainsi que » à la place de « et », encore et encore : écrivez « et ».",
+      patterns: [words(["ainsi que"])]
+    },
+    {
+      id: "fr.structures.ceremonial-links",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Liaison de cérémonie (« {match} ») : dites la conséquence une fois, ou laissez l'ordre des phrases parler.",
+      patterns: [
+        words([
+          "c'est pourquoi",
+          "c'est la raison pour laquelle",
+          "c'est dans cette optique que",
+          "c'est dans ce contexte que",
+          "c'est dans cet esprit que",
+          "ce qui fait la différence, c'est",
+          "tout l'enjeu est là"
+        ])
+      ]
+    },
+    {
+      id: "fr.structures.anglicisms",
+      category: "structures",
+      weight: 2,
+      message: "Calque de l'anglais (« {match} ») : préférez « avoir du sens », « traiter », « toucher », « lancer », « chargé de » ou « chaque jour ».",
+      patterns: [
+        words([
+          "faire sens",
+          "fait sens",
+          "font sens",
+          "faisait sens",
+          "adresser un problème",
+          "adresser le problème",
+          "adresser ce problème",
+          "adresser les enjeux",
+          "adresser cette question",
+          "impacter",
+          "impacte",
+          "impactent",
+          "impacté",
+          "impactée",
+          "impactés",
+          "impactées",
+          "initier un projet",
+          "initier le projet",
+          "initier une démarche",
+          "initié un groupe",
+          "être en charge de",
+          "est en charge de",
+          "sont en charge de",
+          "en charge du dossier",
+          "appliquer pour un poste",
+          "mettre l'emphase",
+          "met l'emphase",
+          "sur une base quotidienne",
+          "sur une base régulière",
+          "sur une base hebdomadaire",
+          "délivrer de la valeur"
+        ])
+      ]
+    },
+    {
+      id: "fr.structures.method-calques",
+      category: "structures",
+      weight: 2,
+      message: "Consigne ou liaison calquée de l'anglais (« {match} ») : écrivez la consigne simplement (« Vérifiez que… », « N'oubliez pas que… »).",
+      patterns: [
+        words([
+          "gardez à l'esprit",
+          "garde à l'esprit",
+          "gardez en tête que",
+          "assurez-vous de",
+          "assurez-vous d'",
+          "assure-toi de",
+          "à la fin de la journée",
+          "c'est là qu'intervient",
+          "c'est là qu'interviennent",
+          "c'est là qu'entre en jeu",
+          "c'est là que … entre en jeu"
+        ])
+      ]
+    },
+    {
+      id: "fr.structures.triads",
+      category: "structures",
+      weight: 1,
+      minCount: 3,
+      per100: 0.6,
+      message: "Énumérations de trois, encore et encore : gardez les éléments qui informent, deux ou quatre conviennent aussi.",
+      patterns: [/(?<![\p{L}\p{N}-])\p{L}[\p{Ll}'’-]{2,},\s+\p{Ll}[\p{Ll}'’-]{2,},?\s+(?:et|ou)\s+\p{Ll}[\p{Ll}'’-]{2,}(?![\p{L}\p{N}])/u]
+    },
+    {
+      id: "fr.rhythm.nominal-fragments",
+      category: "rhythm",
+      weight: 2,
+      message: "Phrases sans verbe en rafale (« Pas de X. Pas de Y. ») : écrivez une phrase qui relie les éléments.",
+      patterns: [
+        atStart(`(?:Pas|Plus|Moins|Zéro)\\s+de\\s+[^.!?\\n]{1,30}\\.\\s+(?:Pas|Plus|Moins|Zéro)\\s+d`, "iu"),
+        atStart(`Juste\\s+[^.!?\\n]{1,30}\\.\\s+Juste\\s`, "iu")
+      ]
+    },
+    {
+      id: "fr.rhythm.moral-tail",
+      category: "rhythm",
+      weight: 2,
+      message: "Morale de fin de paragraphe (« {match} ») : arrêtez-vous sur la dernière information.",
+      patterns: [
+        words([
+          "et c'est là toute la différence",
+          "c'est là toute la différence",
+          "et ça change tout",
+          "et cela change tout",
+          "rien que ça",
+          "une évolution qui ne fait que commencer",
+          "une belle façon de",
+          "affaire à suivre",
+          "un atout précieux pour l'avenir"
+        ])
+      ]
+    },
+    {
+      id: "fr.punctuation.no-space-colon",
+      category: "punctuation",
+      weight: 2,
+      exceptVariants: ["fr-CH"],
+      message: "Deux-points collé au mot, à l'anglaise (« {match} ») : mettez une espace insécable avant.",
+      patterns: [/(?<=[\p{L}\p{N}»)\]]):(?=\s|$)/u]
+    },
+    {
+      id: "fr.punctuation.no-space-high",
+      category: "punctuation",
+      weight: 2,
+      variants: ["fr-FR", "fr-BE"],
+      message: "Point-virgule, point d'exclamation ou d'interrogation collé au mot : mettez une espace fine insécable avant.",
+      patterns: [/(?<=[\p{L}\p{N}»)\]])[;!?](?=[\s»)\]"”!?]|$)/u]
+    },
+    {
+      id: "fr.punctuation.ca-space-high",
+      category: "punctuation",
+      weight: 1,
+      variants: ["fr-CA"],
+      message: "Espace avant le point-virgule, le point d'exclamation ou d'interrogation, à la française : au Québec, on colle ces signes au mot (ou on met une espace fine).",
+      patterns: [/(?<=[\p{L}\p{N}»)])[  ][;!?]/u]
+    },
+    {
+      id: "fr.punctuation.em-dash-unspaced",
+      category: "punctuation",
+      weight: 2,
+      message: "Tiret cadratin collé, à l'anglaise (« {match} ») : utilisez des virgules, des parenthèses ou un tiret espacé.",
+      patterns: [/(?<=[\p{L}\p{N}])—(?=[\p{L}\p{N}])/u]
+    },
+    {
+      id: "fr.punctuation.colon-announcement",
+      category: "punctuation",
+      weight: 2,
+      message: "Deux-points d'annonce en roulement de tambour (« {match} ») : écrivez la phrase entière.",
+      patterns: [
+        new RegExp(`${words([
+          "le constat est clair",
+          "le constat est sans appel",
+          "le bilan est sans appel",
+          "une chose est sûre",
+          "la réponse est simple",
+          "la raison est simple",
+          "le principe est simple",
+          "c'est simple",
+          "le verdict",
+          "notre promesse",
+          "spoiler"
+        ]).source}\\s*:`, "iu")
+      ]
+    },
+    {
+      id: "fr.punctuation.serial-comma",
+      category: "punctuation",
+      weight: 1,
+      minCount: 2,
+      message: "Virgule avant le « et » final d'une énumération, à l'anglaise : supprimez-la.",
+      patterns: [/(?<=\p{L}),[ \t ]+[^,.;:!?\n]{1,40},[ \t]+et[ \t]+/u]
+    },
+    {
+      id: "fr.punctuation.number-format",
+      category: "punctuation",
+      weight: 2,
+      message: "Format de nombre à l'anglaise (« {match} ») : virgule décimale, heures en « h », abréviations françaises (M., Mme).",
+      patterns: [
+        /(?<![\p{N}.,])\p{N}{1,3}\.\p{N}{1,2}(?=\s*(?:millions?|milliards?|%|€|euros?|km|kg|heures?|ans)(?![\p{L}]))/u,
+        /(?<![\p{N}])\p{N}{1,2}:\p{N}{2}\s?(?:AM|PM|am|pm)(?![\p{L}])/u,
+        /(?<![\p{L}\p{N}])\p{N}+(?:st|nd|rd|th)(?![\p{L}])/u,
+        /(?<![\p{L}])(?:Mr|Mrs|Mme)\.(?=\s+\p{Lu})/u
+      ]
+    },
+    {
+      id: "fr.punctuation.currency-position",
+      category: "punctuation",
+      weight: 2,
+      message: "Symbole monétaire placé à l'anglaise ou collé (« {match} ») : écrivez « 15 € », « 25 $ ».",
+      patterns: [/[€$]\s?\p{N}/u, /(?<=\p{N})[€$]/u]
+    },
+    {
+      id: "fr.punctuation.etc-ellipsis",
+      category: "punctuation",
+      weight: 2,
+      message: "« etc. » redoublé (« etc... », ou après « notamment ») : « etc. » seul suffit, et jamais après « notamment ».",
+      patterns: [/(?<![\p{L}])etc(?:\.{2,}|…)/iu, /(?<![\p{L}])notamment[^.!?\n]{1,120}?etc\./iu]
+    },
+    {
+      kind: "mix",
+      id: "fr.punctuation.apostrophes",
+      category: "punctuation",
+      weight: 1,
+      message: "Apostrophes droites et courbes mélangées ; ce texte utilise surtout {other} : gardez-en une seule.",
+      sides: [
+        { label: "l'apostrophe courbe ’", patterns: [/(?<=\p{L})’(?=\p{L})/u] },
+        { label: "l'apostrophe droite '", patterns: [/(?<=\p{L})'(?=\p{L})/u] }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "fr.register.tu-vous",
+      category: "register",
+      weight: 2,
+      message: "Tutoiement et vouvoiement mélangés ({side} ici, {other} ailleurs) : gardez une seule forme d'adresse.",
+      sides: [
+        {
+          label: "tu",
+          patterns: [words(["tu", "toi", "ta", "tes", "te", "ton compte", "ton mot de passe", "ton profil", "ton avis"]), /(?<![\p{L}])t['’](?=\p{L})/iu]
+        },
+        {
+          label: "vous",
+          patterns: [/(?<![\p{L}])vous(?!\s+(?:tous|toutes|deux|trois|autres)(?![\p{L}]))(?![\p{L}])/iu, words(["votre", "vos"])]
+        }
+      ]
+    },
+    {
+      id: "fr.register.corporate",
+      category: "register",
+      weight: 1,
+      minCount: 2,
+      message: "Jargon d'entreprise (« {match} ») : dites qui fait quoi, et pour qui.",
+      patterns: [
+        words([
+          "s'inscrit dans une démarche",
+          "s'inscrire dans une démarche",
+          "dans une logique de",
+          "monter en compétences",
+          "montée en compétences",
+          "création de valeur",
+          "force de proposition",
+          "solutions sur mesure",
+          "accompagner nos clients",
+          "accompagnons nos clients",
+          "nous vous accompagnons",
+          "vous accompagne dans",
+          "répondre à vos besoins",
+          "s'adapte à vos besoins"
+        ])
+      ]
+    },
+    {
+      id: "fr.register.servility",
+      category: "register",
+      weight: 2,
+      message: "Formule de contrition ou de servilité (« {match} ») : un merci ou une excuse suffit, puis les faits.",
+      patterns: [
+        words([
+          "nous vous remercions infiniment",
+          "remercier chaleureusement",
+          "nous comprenons parfaitement votre frustration",
+          "je comprends parfaitement votre frustration",
+          "nos plus sincères excuses",
+          "la gêne occasionnée",
+          "votre satisfaction est notre priorité",
+          "notre priorité absolue"
+        ])
+      ]
+    },
+    {
+      id: "fr.register.hedge-stack",
+      category: "register",
+      weight: 2,
+      message: "Précautions empilées (« {match} ») : gardez-en une, au niveau de certitude réel.",
+      patterns: [words(["pourrait potentiellement", "pourraient potentiellement", "peut potentiellement", "pourrait éventuellement", "pourrait peut-être", "il se pourrait que … peut-être", "semblerait potentiellement"])]
+    },
+    {
+      id: "fr.register.cheerful-bad-news",
+      category: "register",
+      weight: 2,
+      message: "Ton joyeux pour une mauvaise nouvelle (« {match} ») : annoncez-la de façon neutre et directe.",
+      patterns: [/(?<![\p{L}])(?:le\s+plaisir\s+de\s+vous\s+(?:informer|annoncer)|bonne\s+nouvelle)[^.!?\n]{0,80}?(?:retard|retardée?s?|refusée?s?|annulée?s?|augment|hausse|suppression|fermeture)/iu]
+    },
+    {
+      id: "fr.register.mixed-closing",
+      category: "register",
+      weight: 2,
+      message: "Ouverture familière et clôture de lettre officielle dans le même message : accordez les deux à la relation.",
+      patterns: [/(?<![\p{L}])(?:Hello|Coucou|Salut)(?![\p{L}])[\s\S]{0,600}?(?:veuillez\s+agréer|je\s+vous\s+prie\s+d['’]agréer|salutations\s+distinguées)/iu]
+    },
+    {
+      kind: "mix",
+      id: "fr.register.inclusive-mix",
+      category: "register",
+      weight: 1,
+      message: "Écriture inclusive incohérente ({side} ici, {other} ailleurs) : appliquez un seul système dans tout le texte.",
+      sides: [
+        { label: "le point médian", patterns: [/(?<=\p{Ll})·(?=\p{Ll})/u] },
+        { label: "les parenthèses", patterns: [/(?<=\p{Ll})\((?:e|es|ne|nes|le|les|rice|rices|euse|euses|ère|ères)\)/u] },
+        { label: "la barre oblique", patterns: [/(?<=\p{Ll})\/(?:e|es|ne|nes)(?![\p{L}])/u] }
+      ]
+    },
+    {
+      id: "fr.quotes.english-quotes",
+      category: "quotes",
+      weight: 2,
+      message: "Guillemets anglais dans un texte français (« {match} ») : utilisez « … », et “…” seulement à l'intérieur.",
+      patterns: [/(?<![\p{L}\p{N}])"[^"\n]{1,200}"(?![\p{L}\p{N}])/u, /(?<!«[^»\n]{0,300})“[^”\n]{1,200}”/u]
+    },
+    {
+      id: "fr.quotes.no-space-guillemets",
+      category: "quotes",
+      weight: 2,
+      exceptVariants: ["fr-CH"],
+      message: "Chevrons collés au texte : mettez une espace insécable à l'intérieur, « comme ceci ».",
+      patterns: [/«(?!\s)|(?<!\s)»/u]
+    },
+    {
+      id: "fr.quotes.english-punctuation",
+      category: "quotes",
+      weight: 2,
+      message: "Ponctuation placée à l'anglaise autour des guillemets (« {match} ») : la virgule va dehors, et jamais deux points finaux.",
+      patterns: [/,\s*»/u, /\.\s*»\s*\./u]
+    },
+    {
+      kind: "mix",
+      id: "fr.variants.fr-ca-vocabulary",
+      category: "variants",
+      weight: 2,
+      message: "Vocabulaire de deux variantes ({side} ici, {other} ailleurs) : tenez le lexique d'une seule variante.",
+      sides: [
+        {
+          label: "fr-FR",
+          patterns: [words(["week-end", "week-ends", "weekend", "weekends", "mail", "mails", "e-mail", "e-mails", "parking", "newsletter", "newsletters", "faire du shopping", "faire les magasins", "podcast", "podcasts", "smartphone"])]
+        },
+        {
+          label: "fr-CA",
+          variants: ["fr-CA"],
+          patterns: [words(["fin de semaine", "fins de semaine", "courriel", "courriels", "magasiner", "magasinage", "cellulaire", "infolettre", "infolettres", "balado", "balados", "clavardage", "clavarder", "pourriel", "pourriels"])]
+        }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "fr.variants.numbers-70-90",
+      category: "variants",
+      weight: 2,
+      message: "Nombres d'une autre variante (« {match} », {side}) : écrivez les chiffres ou la forme de {other}.",
+      sides: [
+        { label: "septante et nonante", variants: ["fr-BE", "fr-CH"], patterns: [words(["septante", "septante-*", "nonante", "nonante-*", "huitante", "octante"])] },
+        { label: "soixante-dix et quatre-vingt-dix", variants: ["fr-FR", "fr-CA"], patterns: [words(["soixante-dix", "soixante-onze", "soixante-douze", "quatre-vingt-dix", "quatre-vingt-onze", "quatre-vingt-douze"])] }
+      ]
+    },
+    {
+      id: "fr.variants.huitante-belgium",
+      category: "variants",
+      weight: 2,
+      variants: ["fr-BE"],
+      message: "« Huitante » est suisse : en Belgique, on dit « quatre-vingts ».",
+      patterns: [words(["huitante", "octante"])]
+    },
+    {
+      id: "fr.variants.meals",
+      category: "variants",
+      weight: 2,
+      variants: ["fr-BE", "fr-CH", "fr-CA"],
+      message: "Repas nommé à la française (« {match} ») : en Belgique, en Suisse et au Québec, le repas de midi est le dîner.",
+      patterns: [/(?<![\p{L}])déjeuner[^.!?\n]{0,40}?(?:midi|12\s?h)/iu]
+    },
+    {
+      id: "fr.variants.be-ch-words",
+      category: "variants",
+      weight: 1,
+      variants: ["fr-FR", "fr-CA"],
+      message: "Belgicisme ou helvétisme dans un texte de France ou du Québec (« {match} ») : prenez le terme de la variante visée.",
+      patterns: [words(["endéans", "postposer", "postposé", "postposée", "postposés", "natel", "natels", "agender", "agendé", "agendée", "place de travail", "places de travail"])]
+    },
+    {
+      kind: "mix",
+      id: "fr.variants.spelling-1990",
+      category: "variants",
+      weight: 1,
+      message: "Orthographe traditionnelle et rectifiée mélangées ({side} ici, {other} ailleurs) : une seule graphie par texte.",
+      sides: [
+        {
+          label: "l'orthographe traditionnelle",
+          patterns: [words(["événement", "événements", "connaître", "reconnaître", "paraître", "apparaître", "oignon", "oignons", "maîtrise", "maîtriser", "coût", "coûts", "coûte", "goût", "août", "boîte", "boîtes", "chaîne", "chaînes"])]
+        },
+        {
+          label: "l'orthographe rectifiée",
+          patterns: [words(["évènement", "évènements", "connaitre", "reconnaitre", "paraitre", "apparaitre", "ognon", "ognons", "maitrise", "maitriser", "cout", "couts", "coute", "gout", "aout", "boite", "boites", "chaine", "chaines"])]
+        }
+      ]
+    },
+    {
+      id: "fr.formatting.formula-title",
+      category: "formatting",
+      weight: 2,
+      message: "Titre-formule (« le guide complet », « tout ce qu'il faut savoir ») : un titre qui dit ce que le texte apprend suffit.",
+      patterns: [/(?<=^[ \t]{0,3}#{1,6}[ \t]+)[^:\n]{2,60}:[ \t ]*(?:le\s+guide\s+(?:complet|ultime|définitif|pratique)|tout\s+ce\s+qu['’]il\s+faut\s+savoir|tout\s+ce\s+que\s+vous\s+devez\s+savoir|enjeux,\s+défis|les\s+clés\s+pour)/imu]
+    },
+    {
+      id: "fr.formatting.summary-heading",
+      category: "formatting",
+      weight: 2,
+      message: "Section finale de récapitulatif : si le texte a déjà tout dit, supprimez-la.",
+      patterns: [/(?<=^[ \t]{0,3}#{1,6}[ \t]+)(?:En\s+résumé|Ce\s+qu['’]il\s+faut\s+retenir|Pour\s+conclure|Le\s+mot\s+de\s+la\s+fin|En\s+bref|TL;?DR|Points\s+clés\s+à\s+retenir)[ \t]*:?[ \t]*$/imu]
+    },
+    {
+      id: "fr.formatting.english-capitals",
+      category: "formatting",
+      weight: 2,
+      message: "Majuscule à l'anglaise (« {match} ») : en français, mois, jours, langues et adjectifs de nationalité prennent une minuscule.",
+      patterns: [
+        /(?<=\p{N}(?:er)?[  ]+)(?:Janvier|Février|Mars|Avril|Mai|Juin|Juillet|Août|Septembre|Octobre|Novembre|Décembre)(?![\p{L}])/u,
+        /(?<=(?:le|ce|du|au|prochain|dernier)[  ]+)(?:Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche)(?![\p{L}])/u,
+        /(?<=(?:^|[  ])en[  ]+)(?:Anglais|Français|Allemand|Espagnol|Italien|Portugais|Chinois|Néerlandais)(?![\p{L}])/u,
+        /(?<=\p{Ll}{4}[  ]+)(?:Français|Française|Françaises|Suisses?|Belges?|Québécois|Québécoises?|Italiens?|Italiennes?|Allemands?|Allemandes?|Espagnols?|Espagnoles?|Européens?|Européennes?|Américains?|Américaines?)(?![\p{L}])/u
+      ]
+    }
+  ],
+  checks: {
+    rhythm: { message: "{count} phrases d'affilée de longueur voisine ({min} à {max} mots) : alternez phrases courtes et longues." },
+    paragraphs: { message: "{count} paragraphes d'affilée presque de même taille : laissez la longueur suivre le contenu." },
+    openers: { message: "{count} phrases d'affilée commencent par « {word} » : variez les attaques." },
+    transitions: {
+      message: "{count} phrases sur {total} ouvrent ici par un connecteur ({list}) : gardez seulement ceux que la logique demande.",
+      words: words([
+        "de plus",
+        "en outre",
+        "par ailleurs",
+        "qui plus est",
+        "de surcroît",
+        "ainsi",
+        "en effet",
+        "cependant",
+        "toutefois",
+        "néanmoins",
+        "par conséquent",
+        "dès lors",
+        "enfin",
+        "tout d'abord",
+        "ensuite",
+        "concrètement",
+        "en conclusion",
+        "en somme",
+        "finalement",
+        "d'une part",
+        "d'autre part",
+        "dans ce contexte",
+        "dans cette optique",
+        "en définitive",
+        "pour conclure"
+      ])
+    },
+    dashes: {
+      message: "{count} tirets d'incise en {units} mots : des virgules ou des parenthèses suffisent le plus souvent.",
+      pattern: /(?<=[\p{L}\p{N}])—(?=[\p{L}\p{N}])|(?<=\S)[ \t ][—–][ \t ](?=\S)/u,
+      minCount: 3,
+      per100: 0.8
+    },
+    exclamations: { message: "{count} points d'exclamation en {units} mots : gardez-en un au plus." },
+    bold: { message: "Gras employé {count} fois en {units} mots : réservez-le à la seule chose que le lecteur ne doit pas manquer." },
+    boldLead: { message: "{count} puces d'affilée commencent par un label en gras : des phrases simples se lisent souvent mieux." },
+    emoji: { message: "Émojis en guise de puces ou de décor : employez des mots, ou une liste simple." },
+    titleCase: {
+      message: "Majuscules de titre à l'anglaise : en français, seuls le premier mot et les noms propres prennent la majuscule.",
+      smallWords: [
+        "le",
+        "la",
+        "les",
+        "l",
+        "un",
+        "une",
+        "des",
+        "du",
+        "de",
+        "d",
+        "et",
+        "ou",
+        "à",
+        "au",
+        "aux",
+        "en",
+        "dans",
+        "par",
+        "pour",
+        "sur",
+        "sous",
+        "avec",
+        "sans",
+        "vers",
+        "chez",
+        "entre",
+        "que",
+        "qui",
+        "ne",
+        "pas",
+        "son",
+        "sa",
+        "ses",
+        "votre",
+        "vos",
+        "notre",
+        "nos",
+        "mon",
+        "ma",
+        "mes",
+        "ce",
+        "cette",
+        "ces",
+        "se",
+        "est",
+        "sont",
+        "comme",
+        "plus"
+      ],
+      contentRatio: 0.75
+    }
+  }
 };
 var fr_default = fr;
 
 // src/packs/it.ts
+var cross = (a, b) => a.flatMap((x) => b.map((y) => `${x} ${y}`));
+var re = (src, flags = "iu") => new RegExp(src, flags);
+var IT_VARIANTS = ["it-IT", "it-SM", "it-VA"];
+var ROLE_VERBS = ["svolge", "svolgono", "svolgere", "svolgendo", "riveste", "rivestono", "rivestire", "ricopre", "ricoprono", "ricoprire", "assume", "assumono", "assumere"];
+var ROLE_ADJ = ["fondamentale", "cruciale", "chiave", "centrale", "determinante", "essenziale", "decisivo", "strategico", "di primo piano", "primario", "significativo"];
+var PROCEED = ["procedere", "procede", "procederà", "procederemo", "procediamo", "si procede", "si procederà", "provvedere", "provvede", "provvederà", "provvederemo", "provvediamo"];
+var SUPPORT = ["supportare", "supportato", "supportata", "supportati", "supportate", "supportiamo", "supporta", "supportano", "supportando"];
+var PEOPLE = ["il team", "i colleghi", "le colleghe", "i clienti", "il cliente", "i dipendenti", "gli utenti", "le persone", "gli studenti", "le famiglie", "la squadra", "i collaboratori", "le aziende", "le imprese", "i ragazzi", "i pazienti"];
+var IMPLEMENT = ["implementare", "implementato", "implementata", "implementati", "implementate", "implementiamo", "implementa", "implementano", "implementando", "implementazione di"];
+var PLANS = ["strategie", "una strategia", "la strategia", "nuove strategie", "il cambiamento", "cambiamenti", "misure", "le misure", "nuove misure", "politiche", "azioni", "il nuovo processo", "nuovi processi", "buone pratiche", "soluzioni", "iniziative", "un piano", "il piano", "la riforma", "riforme"];
+var ADDRESS = ["indirizzare", "indirizzato", "indirizzata", "indirizziamo", "indirizza", "indirizzando"];
+var ISSUES = ["il problema", "un problema", "i problemi", "la questione", "le questioni", "la criticità", "le criticità", "le sfide", "le esigenze"];
 var it = {
   code: "it",
   name: "Italiano",
   englishName: "Italian",
   variants: ["it-IT", "it-CH", "it-SM", "it-VA"],
   units: "words",
+  abbreviations: [
+    "sig",
+    "sigg",
+    "dott",
+    "prof",
+    "avv",
+    "ing",
+    "arch",
+    "geom",
+    "rag",
+    "egr",
+    "gent",
+    "spett",
+    "ecc",
+    "pag",
+    "pagg",
+    "cfr",
+    "es",
+    "p.es",
+    "ca",
+    "nr",
+    "tel",
+    "fr",
+    "art",
+    "artt",
+    "cap",
+    "vol",
+    "rif",
+    "all",
+    "cit",
+    "ed",
+    "s.p.a",
+    "s.r.l",
+    "ss",
+    "segg"
+  ],
   detect: {
     stopwords: ["il", "lo", "la", "i", "gli", "le", "di", "del", "della", "dei", "degli", "delle", "che", "e", "è", "un", "una", "uno", "per", "in", "con", "non", "si", "da", "al", "alla", "sono", "ma", "come", "più", "anche", "questo", "questa", "nel", "nella", "sul", "perché", "già", "tra", "ha", "hanno", "essere", "molto"],
     hints: /zion[ei](?!\p{L})|(?<![\p{L}])gli(?!\p{L})|(?<![\p{L}])(?:dell|nell|all|sull|dall)['’]|ità(?!\p{L})|più|può|perché/u
   },
-  rules: [],
-  checks: {}
+  rules: [
+    {
+      id: "it.phrases.opening-world",
+      category: "phrases",
+      weight: 3,
+      message: "Apertura sul mondo di oggi, buona per qualsiasi argomento: comincia dal fatto.",
+      patterns: [
+        words([
+          "nel mondo di oggi",
+          "nel mondo odierno",
+          "nel mondo attuale",
+          "nell'era digitale",
+          "nell'era moderna",
+          "nell'epoca attuale",
+          "nell'epoca odierna",
+          "nell'odierno panorama",
+          "nell'attuale panorama",
+          "nel panorama attuale",
+          "nel panorama odierno",
+          "in un mondo sempre più",
+          "in un mondo in continua evoluzione",
+          "in un mondo in costante evoluzione",
+          "in un panorama in continua evoluzione",
+          "in un contesto in continua evoluzione",
+          "in un mercato in continua evoluzione",
+          "nel frenetico mondo",
+          "oggi più che mai",
+          "viviamo in un'epoca",
+          "viviamo in un mondo"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.importance-frame",
+      category: "phrases",
+      weight: 3,
+      message: "Cornice che dichiara importanza o certezza invece di mostrarla: togli la cornice e lascia il fatto.",
+      patterns: [
+        words([
+          "è importante sottolineare",
+          "è importante notare",
+          "è importante ricordare",
+          "è importante evidenziare",
+          "è importante precisare",
+          "e' importante sottolineare",
+          "e' importante notare",
+          "è fondamentale sottolineare",
+          "è fondamentale ricordare",
+          "è bene sottolineare",
+          "vale la pena sottolineare",
+          "vale la pena ricordare",
+          "vale la pena notare",
+          "vale la pena evidenziare",
+          "occorre precisare che",
+          "occorre sottolineare che",
+          "non bisogna dimenticare che",
+          "va sottolineato che",
+          "va evidenziato che",
+          "va da sé che",
+          "è doveroso sottolineare",
+          "giova ricordare",
+          "senza ombra di dubbio",
+          "è innegabile che",
+          "è innegabile come",
+          "è indubbio che"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.key-role",
+      category: "phrases",
+      weight: 3,
+      message: "Il «ruolo fondamentale» dice che una cosa conta senza dire come: scrivi che effetto ha, con un verbo.",
+      patterns: [words(["gioc* un ruolo", ...cross(ROLE_VERBS, ROLE_ADJ.map((a) => `un ruolo ${a}`))])]
+    },
+    {
+      id: "it.phrases.importance-adjectives",
+      category: "phrases",
+      weight: 1,
+      minCount: 3,
+      per100: 0.5,
+      message: "Aggettivi di importanza a grappoli: tienine uno dove è vero e per il resto scrivi la conseguenza.",
+      patterns: [words(["fondamentale", "fondamentali", "cruciale", "cruciali", "essenziale", "essenziali", "imprescindibile", "imprescindibili", "determinante", "determinanti", "strategico", "strategica", "strategici", "strategiche"])]
+    },
+    {
+      id: "it.phrases.vero-e-proprio",
+      category: "phrases",
+      weight: 2,
+      message: "«Un vero e proprio» gonfia una metafora: toglilo, e se la metafora non regge da sola, scrivi la cosa.",
+      patterns: [words(["un vero e proprio", "una vera e propria", "veri e propri", "vere e proprie"])]
+    },
+    {
+      id: "it.phrases.stock-imagery",
+      category: "phrases",
+      weight: 2,
+      message: "Immagine da comunicato o da dépliant: descrivi quello che c’è (luogo, piatto, funzione, prezzo).",
+      patterns: [
+        words([
+          "una marcia in più",
+          "un tassello fondamentale",
+          "una pietra miliare",
+          "la chiave di volta",
+          "a portata di clic",
+          "a portata di click",
+          "incastonato tra",
+          "incastonata tra",
+          "incastonato nel",
+          "incastonata nel",
+          "incastonato nella",
+          "incastonata nella",
+          "cuore pulsante",
+          "connubio perfetto",
+          "tra tradizione e innovazione",
+          "un mix unico",
+          "un mix perfetto",
+          "sapori autentici",
+          "un'esperienza indimenticabile",
+          "eccellenze del territorio",
+          "perla nascosta",
+          "gemma nascosta",
+          "scrigno di tesori",
+          "angolo di paradiso"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.dive-journey",
+      category: "phrases",
+      weight: 2,
+      message: "Tuffi, viaggi e scoperte applicati a un argomento qualsiasi: comincia dal contenuto.",
+      patterns: [
+        words([
+          "immergiamoci",
+          "immergersi nel mondo",
+          "immergersi nell'universo",
+          "tuffiamoci",
+          "tuffarsi nel mondo",
+          "addentriamoci",
+          "esploriamo insieme",
+          "scopriamo insieme",
+          "un viaggio alla scoperta",
+          "svelare i segreti",
+          "sveliamo i segreti",
+          "nell'affascinante mondo",
+          "nel mondo affascinante",
+          "l'affascinante mondo"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.unlock-potential",
+      category: "phrases",
+      weight: 2,
+      message: "Promessa di trasformazione senza contenuto: scrivi che cosa cambia, per chi e di quanto.",
+      patterns: [
+        words([
+          "sblocc* il potenziale",
+          "sblocc* il pieno potenziale",
+          "sblocc* tutto il potenziale",
+          "liber* il potenziale",
+          "liber* il pieno potenziale",
+          "liber* tutto il potenziale",
+          "esprimere tutto il potenziale",
+          "al livello successivo",
+          "al prossimo livello",
+          "cambi* le regole del gioco",
+          "rivoluzion* il modo in cui",
+          "rivoluziona il tuo",
+          "rivoluziona la tua",
+          "rivoluzionerà il"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.corporate-buzzwords",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Gergo aziendale che si attacca a tutto: sostituiscilo con il dato che lo giustifica, o toglilo.",
+      patterns: [
+        words([
+          "a 360 gradi",
+          "a trecentosessanta gradi",
+          "a tutto tondo",
+          "valore aggiunto",
+          "approccio olistico",
+          "sinergia",
+          "sinergie",
+          "sinergico",
+          "sinergica",
+          "ecosistema",
+          "soluzioni innovative",
+          "soluzione innovativa",
+          "all'avanguardia",
+          "eccellenza",
+          "sfide e opportunità",
+          "best practice",
+          "best practices",
+          "know-how",
+          "mindset",
+          "game changer",
+          "win-win",
+          "cambio di paradigma"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.vague-quantity",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Quantità vaga al posto di un numero: scrivi il numero, o usa una parola semplice come «molti».",
+      patterns: [
+        words([
+          "una vasta gamma di",
+          "un'ampia gamma di",
+          "un'ampia varietà di",
+          "una vasta scelta di",
+          "un'ampia scelta di",
+          "una vasta selezione di",
+          "molteplici",
+          "svariati",
+          "svariate",
+          "una miriade di",
+          "una pluralità di",
+          "una moltitudine di",
+          "innumerevoli"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.content-announcement",
+      category: "phrases",
+      weight: 2,
+      message: "Annuncio del contenuto invece del contenuto: parti dalla prima informazione utile.",
+      patterns: [
+        words([
+          "in questo articolo vedremo",
+          "in questo articolo scopriremo",
+          "in questo articolo esploreremo",
+          "in questo articolo analizzeremo",
+          "in questo articolo andremo",
+          "in questo articolo parleremo",
+          "in questa guida vedremo",
+          "in questa guida completa",
+          "guida completa",
+          "guida definitiva",
+          "tutto quello che c'è da sapere",
+          "tutto ciò che c'è da sapere",
+          "tutto quello che devi sapere",
+          "tutto ciò che devi sapere",
+          "tutto quello che bisogna sapere",
+          "vediamo insieme",
+          "facciamo chiarezza",
+          "andiamo con ordine",
+          "partiamo dalle basi"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.connectors",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      per100: 0.4,
+      message: "Connettivo da tema scolastico in apertura di frase: quasi sempre il nesso si capisce senza.",
+      patterns: [
+        words(["inoltre", "in aggiunta", "oltre a ciò", "allo stesso tempo", "d'altra parte", "detto questo", "non da ultimo", "last but not least", "in primo luogo", "in secondo luogo", "parallelamente"], { start: true })
+      ]
+    },
+    {
+      id: "it.phrases.wrap-up",
+      category: "phrases",
+      weight: 2,
+      message: "Chiusura che annuncia la fine e riassume: chiudi sull’ultima informazione o sul passo successivo.",
+      patterns: [
+        words(["in conclusione", "in sintesi", "per concludere", "in definitiva", "tirando le somme", "alla luce di quanto detto", "alla luce di quanto esposto", "alla luce di quanto visto", "alla fine dei conti", "ricapitolando", "riassumendo", "in poche parole", "in ultima analisi", "insomma"], { start: true })
+      ]
+    },
+    {
+      id: "it.phrases.chatbot-leftover",
+      category: "phrases",
+      weight: 3,
+      message: "Residuo della risposta di un assistente: cancellalo.",
+      patterns: [
+        atStart(String.raw`(?:Certo|Certamente|Assolutamente|Volentieri|Perfetto|Ottimo)!\s+(?:Ecco|Di\s+seguito|Qui\s+sotto)`),
+        words([
+          "ottima domanda",
+          "bella domanda",
+          "ecco a te",
+          "ecco la versione rivista",
+          "ecco una versione rivista",
+          "ecco una versione migliorata",
+          "ecco una versione riscritta",
+          "ecco il testo riscritto",
+          "ecco una bozza",
+          "ecco una possibile versione",
+          "spero che questo ti sia utile",
+          "spero che ti sia utile",
+          "spero ti sia utile",
+          "spero che questo sia utile",
+          "spero che questa risposta ti sia utile",
+          "spero di esserti stato utile",
+          "spero di esserti stata utile",
+          "spero che queste informazioni ti siano utili",
+          "spero che queste informazioni siano utili",
+          "fammi sapere se hai bisogno",
+          "fammi sapere se vuoi",
+          "sono qui per aiutarti",
+          "posso aiutarti in altro modo",
+          "posso aiutarti con altro",
+          "come modello linguistico",
+          "in quanto modello linguistico",
+          "come intelligenza artificiale",
+          "in quanto intelligenza artificiale"
+        ])
+      ]
+    },
+    {
+      id: "it.phrases.cta",
+      category: "phrases",
+      weight: 2,
+      message: "Invito da televendita: fuori dalla pubblicità toglilo, dentro basta un invito preciso.",
+      patterns: [
+        words(["non perdere l'occasione", "non lasciarti sfuggire", "cosa aspetti", "che cosa aspetti", "provalo subito", "provala subito", "scoprilo subito", "scoprila subito", "scopri subito", "dì addio", "di' addio", "dai il benvenuto", "ma non è tutto"])
+      ]
+    },
+    {
+      id: "it.structures.non-solo-ma-anche",
+      category: "structures",
+      weight: 2,
+      minCount: 2,
+      message: "«Non solo… ma anche…» a ripetizione trasforma ogni somma in una sorpresa: usa «e», o tieni solo la cosa che conta.",
+      patterns: [words(["non solo … ma anche", "non soltanto … ma anche", "non solo … bensì", "non soltanto … bensì", "non solo … ma pure", "non solo … ma soprattutto"])]
+    },
+    {
+      id: "it.structures.not-x-but-y",
+      category: "structures",
+      weight: 3,
+      message: "Contrasto con un’obiezione che nessuno ha fatto («non è X: è Y»): afferma Y e basta.",
+      patterns: [
+        re(String.raw`${B}non\s+(?:è|sono|era|erano)\s+(?:solo|soltanto|solamente|semplicemente)\s+[^.!?\n]{1,60}?[,:;—–]\s*(?:ma\s+)?(?:è|sono|era|erano|si\s+tratta)${E}`),
+        re(String.raw`${B}non\s+si\s+tratta\s+(?:solo\s+|soltanto\s+|semplicemente\s+|più\s+)?di\s+[^.!?\n]{1,60}?[,;:—–]?\s+(?:ma|bensì)\s+(?:(?:di|del|dello|della|dei|degli|delle)${E}|dell['’])`),
+        re(String.raw`${B}non\s+(?:è|sono)\s+(?:un|una|uno)\s+(?:lusso|optional|opzione|formalità|dettaglio|capriccio|accessorio)\s*[,:;—–]\s*(?:ma\s+)?(?:è|sono)${E}`),
+        atStart(String.raw`Più\s+che\s+(?:un['’]|(?:un|una|uno)\s+)[^,.!?\n]{1,40},\s+(?:un['’]|(?:un|una|uno)\s)`)
+      ]
+    },
+    {
+      id: "it.structures.triads",
+      category: "structures",
+      weight: 1,
+      minCount: 3,
+      per100: 0.6,
+      message: "Terne di aggettivi o di nomi a ripetizione: tieni gli elementi che dicono qualcosa, anche se sono due.",
+      patterns: [re(String.raw`(?<![\p{L}\p{N}'’-])\p{L}[\p{Ll}'’-]{2,},\s+\p{Ll}[\p{Ll}'’-]{2,},?\s+(?:e|ed|o)\s+\p{Ll}[\p{Ll}'’-]{2,}(?![\p{L}\p{N}])`, "u")]
+    },
+    {
+      id: "it.structures.staged-reveal",
+      category: "structures",
+      weight: 3,
+      message: "Rivelazione a domanda («Il risultato? …»): scrivi il risultato nella frase.",
+      patterns: [
+        atStart(String.raw`(?:E\s+|Ma\s+)?(?:Il|La|Lo|I|Le|Gli|L['’])\s*(?:risultato|risultati|segreto|motivo|problema|bello|trucco|punto|risposta|verità|soluzione|novità|vantaggio|vantaggi|obiettivo|effetto|conclusione|morale|differenza|chiave|prezzo|costo)\s*\?`),
+        atStart(String.raw`Perché\s+(?:è|sono)\s+(?:così\s+)?(?:importante|importanti|fondamentale|fondamentali|utile|utili|cruciale|cruciali)\s*\?\s+Perché`),
+        words(["cosa significa per te", "che cosa significa per te", "cosa vuol dire per te", "che cosa vuol dire per te", "cosa significa tutto questo"])
+      ]
+    },
+    {
+      id: "it.structures.whether-you",
+      category: "structures",
+      weight: 2,
+      message: "«Che tu sia… o…» parla a tutti e a nessuno: scrivi per chi è il testo, o togli la formula.",
+      patterns: [
+        re(String.raw`${B}(?:che|sia\s+che)\s+tu\s+(?:sia|stia|abbia|voglia|faccia|cerchi|preferisca|lavori|viva)\s+[^.!?\n]{1,60}?\s+o\s+`),
+        words(["che si tratti di … o di"], { start: true }),
+        words(["dai più piccoli ai più grandi", "dai principianti agli esperti", "dai neofiti agli esperti", "dai principianti ai professionisti"])
+      ]
+    },
+    {
+      id: "it.structures.gerund-tail",
+      category: "structures",
+      weight: 2,
+      message: "Coda al gerundio che attacca un beneficio vago al fatto: tagliala, o fanne una frase con il suo soggetto.",
+      patterns: [
+        re(String.raw`,\s+(?:così\s+)?(?:garantendo|contribuendo|permettendo|consentendo|rendendo|offrendo|favorendo|promuovendo|assicurando|evidenziando|sottolineando|dimostrando|testimoniando|confermando|rafforzando|aprendo\s+la\s+strada|ponendo\s+le\s+basi|segnando)${E}`),
+        re(String.raw`,\s+(?:a\s+testimonianza|a\s+dimostrazione|il\s+che\s+(?:dimostra|conferma|sottolinea|evidenzia|testimonia|rende))${E}`)
+      ]
+    },
+    {
+      id: "it.structures.nominal-style",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Stile nominale da circolare («procedere alla verifica»): usa il verbo pieno («verificare»).",
+      patterns: [
+        words(cross(PROCEED, ["al", "alla", "allo", "alle", "ai", "agli"])),
+        re(String.raw`${B}(?:procedere|procede|procederà|procederemo|procediamo|provvedere|provvede|provvederà|provvederemo|provvediamo)\s+all['’](?=\p{L})`),
+        words([
+          "effettu* una verifica",
+          "effettu* un controllo",
+          "effettu* i controlli",
+          "effettu* il pagamento",
+          "effettu* un pagamento",
+          "effettu* un acquisto",
+          "effettu* l'acquisto",
+          "effettu* un'analisi",
+          "effettu* l'analisi",
+          "effettu* una prenotazione",
+          "effettu* l'ordine",
+          "effettu* l'accesso",
+          "effettu* l'iscrizione",
+          "effettu* la registrazione",
+          "effettuazione",
+          "porre in essere",
+          "messa in atto",
+          "dare luogo a",
+          "dà luogo a"
+        ])
+      ]
+    },
+    {
+      id: "it.structures.effettuato-passive",
+      category: "structures",
+      weight: 2,
+      message: "Passivo con «viene effettuato» che nasconde chi agisce: usa la forma attiva con il soggetto vero.",
+      patterns: [
+        words([
+          "viene effettuat*",
+          "vengono effettuat*",
+          "verrà effettuat*",
+          "verranno effettuat*",
+          "veniva effettuat*",
+          "venivano effettuat*",
+          "viene messo a disposizione",
+          "viene messa a disposizione",
+          "vengono messi a disposizione",
+          "vengono messe a disposizione",
+          "verrà messo a disposizione",
+          "verrà messa a disposizione"
+        ])
+      ]
+    },
+    {
+      id: "it.structures.andare-a",
+      category: "structures",
+      weight: 2,
+      message: "«Andare a» più infinito senza movimento («andiamo a vedere»): usa il verbo semplice («vediamo»).",
+      patterns: [
+        re(String.raw`${B}(?:andiamo|andremo|andrò|andrete|andate|vado|va|vanno|andando|andrà|andranno|andava|andavano|andare)\s+ad?\s+(?:vedere|analizzare|scoprire|esaminare|approfondire|spiegare|illustrare|esplorare|definire|impattare|incidere|influire|migliorare|regolare|modificare|sostituire|integrare|ottimizzare|configurare|implementare|toccare|individuare|elencare|presentare|descrivere|trattare|valutare|considerare|risolvere|colpire|ridurre|aumentare|potenziare|completare|arricchire|semplificare)${E}`)
+      ]
+    },
+    {
+      id: "it.structures.piuttosto-che-or",
+      category: "structures",
+      weight: 2,
+      message: "«Piuttosto che» usato come «o»: significa «anziché»; per un’alternativa scrivi «o» oppure «sia… sia…».",
+      patterns: [
+        re(String.raw`${B}piuttosto\s+che${E}[^.!?\n]{1,60}?${B}piuttosto\s+che${E}`),
+        re(String.raw`${B}(?:puoi|potete|può|possono|si\s+può|si\s+possono|è\s+possibile|scegliere\s+tra|scegli\s+tra)${E}[^.!?\n]{1,60}?${B}piuttosto\s+che${E}`)
+      ]
+    },
+    {
+      id: "it.structures.english-calques",
+      category: "structures",
+      weight: 2,
+      message: "Calco dall’inglese («fa senso», «alla fine della giornata»): usa la forma italiana («ha senso», «in fin dei conti»).",
+      patterns: [
+        re(String.raw`${B}(?<!(?:mi|ti|gli|le|ci|vi)\s)(?:fa|fanno|fare|faceva|farebbe|farà)\s+senso${E}`),
+        words([
+          "spero che questa email ti trovi bene",
+          "spero che questa mail ti trovi bene",
+          "spero che questa e-mail ti trovi bene",
+          "spero che questo messaggio ti trovi bene",
+          "spero che questa email la trovi bene",
+          "spero che questa mail la trovi bene",
+          "spero che questa email vi trovi bene",
+          "assolutamente sì",
+          "decisioni informate",
+          "una decisione informata",
+          "scelte informate",
+          "sulla stessa pagina",
+          "altamente raccomandat*",
+          "altamente consigliat*"
+        ]),
+        words(["alla fine della giornata,"], { start: true })
+      ]
+    },
+    {
+      id: "it.structures.false-friends",
+      category: "structures",
+      weight: 2,
+      message: "Falso amico dall’inglese («ho realizzato che», «supportare il team», «implementare strategie»): usa «ho capito», «aiutare», «attuare».",
+      patterns: [
+        re(String.raw`${B}(?:ho|hai|ha|abbiamo|avete|hanno|aver|avere|avendo|avevo|aveva)\s+realizzato\s+(?:che|quanto|come|di\s+(?:aver|avere|essere))${E}`),
+        re(String.raw`${B}(?:realizzare|realizzo|realizzi|realizza|realizziamo|realizzando)\s+(?:che|quanto)${E}`),
+        words([...cross(SUPPORT, PEOPLE), "va supportato", "va supportata", "vanno supportati", "vanno supportate", "andava supportato", "andava supportata", "andavano supportati"]),
+        words(cross(IMPLEMENT, PLANS)),
+        words(["in modo consistente", "in maniera consistente", ...cross(ADDRESS, ISSUES)])
+      ]
+    },
+    {
+      id: "it.structures.vague-sources",
+      category: "structures",
+      weight: 2,
+      message: "Fonte senza nome («numerosi studi dimostrano»): nomina la fonte se il testo la dà, altrimenti segnalala senza inventarla.",
+      patterns: [
+        words([
+          "numerosi studi dimostr*",
+          "numerosi studi hanno dimostrato",
+          "numerosi studi confermano",
+          "diversi studi dimostr*",
+          "diversi studi hanno dimostrato",
+          "molti studi dimostr*",
+          "studi recenti dimostr*",
+          "recenti studi dimostr*",
+          "diverse ricerche dimostr*",
+          "numerose ricerche dimostr*",
+          "numerose ricerche confermano",
+          "diverse ricerche suggeriscono",
+          "numerosi studi suggeriscono",
+          "gli esperti concordano",
+          "gli esperti sono concordi",
+          "la scienza dimostra",
+          "è scientificamente provato",
+          "è scientificamente dimostrato",
+          "secondo molti esperti",
+          "molti esperti ritengono"
+        ])
+      ]
+    },
+    {
+      id: "it.rhythm.moral-closer",
+      category: "rhythm",
+      weight: 2,
+      message: "Morale di repertorio in fondo al paragrafo: chiudi sull’ultimo fatto e togli il commento.",
+      patterns: [
+        words([
+          "e questo fa tutta la differenza",
+          "e questo fa la differenza",
+          "ed è questo che fa la differenza",
+          "un dettaglio non da poco",
+          "un dettaglio da non sottovalutare",
+          "un aspetto da non sottovalutare",
+          "un aspetto da non trascurare",
+          "un elemento da non sottovalutare",
+          "ed è proprio questo il punto",
+          "e questo cambia tutto",
+          "perché, alla fine, è questo che conta",
+          "alla fine, è questo che conta",
+          "ed è questo che conta"
+        ])
+      ]
+    },
+    {
+      id: "it.rhythm.adjective-pairs",
+      category: "rhythm",
+      weight: 1,
+      minCount: 2,
+      message: "Coppie fisse di aggettivi una dopo l’altra: scegli l’aggettivo più preciso e tieni il secondo solo se aggiunge qualcosa.",
+      patterns: [
+        words([
+          "semplice e intuitiv*",
+          "semplici e intuitiv*",
+          "facile e intuitiv*",
+          "rapido ed efficace",
+          "rapida ed efficace",
+          "rapidi ed efficaci",
+          "veloce ed efficace",
+          "veloci ed efficaci",
+          "semplice ed efficace",
+          "semplici ed efficaci",
+          "chiaro e conciso",
+          "chiara e concisa",
+          "chiari e concisi",
+          "moderno e funzionale",
+          "moderna e funzionale",
+          "moderni e funzionali",
+          "sicuro e affidabile",
+          "sicura e affidabile",
+          "sicuri e affidabili",
+          "pratico e veloce",
+          "pratica e veloce",
+          "facile e veloce",
+          "semplice e veloce",
+          "efficace ed efficiente",
+          "efficiente ed efficace",
+          "snello e flessibile",
+          "snella e flessibile",
+          "unico e irripetibile",
+          "unica e irripetibile",
+          "innovativo e sostenibile",
+          "innovativa e sostenibile",
+          "facile e immediato",
+          "semplice e immediato"
+        ])
+      ]
+    },
+    {
+      id: "it.punctuation.apostrophe-for-accent",
+      category: "punctuation",
+      weight: 2,
+      message: "Apostrofo al posto dell’accento («E'», «perche'»): scrivi «È», «perché», «più».",
+      patterns: [
+        re(String.raw`(?<![\p{L}\p{M}\p{N}_'’])E['’](?=[ \t]+\p{L})`, "u"),
+        words([
+          "perche'",
+          "poiche'",
+          "affinche'",
+          "benche'",
+          "finche'",
+          "piu'",
+          "gia'",
+          "cosi'",
+          "pero'",
+          "puo'",
+          "citta'",
+          "universita'",
+          "attivita'",
+          "qualita'",
+          "possibilita'",
+          "societa'",
+          "verita'",
+          "liberta'",
+          "realta'",
+          "novita'",
+          "eta'",
+          "meta'",
+          "lunedi'",
+          "martedi'",
+          "mercoledi'",
+          "giovedi'",
+          "venerdi'",
+          "virtu'",
+          "caffe'",
+          "c'e'"
+        ])
+      ]
+    },
+    {
+      id: "it.punctuation.apostrophe-errors",
+      category: "punctuation",
+      weight: 2,
+      message: "Apostrofo sbagliato o mancante («pò», «qual'è», «un'altro»): scrivi «po'», «qual è», «un altro».",
+      patterns: [
+        words(["pò"]),
+        re(String.raw`${B}un\s+po(?![\p{L}\p{M}\p{N}_'’])`),
+        words(["qual'è", "qual'era", "qual'erano"]),
+        re(String.raw`${B}un['’](?:altro|amico|uomo|anno|esempio|errore|ufficio|articolo|evento|obiettivo|ordine|utente|indirizzo|aspetto|accordo|elemento|ospite|incontro|intervento|investimento|impegno|orario|ambiente|aiuto|attimo|istante|ingrediente|episodio|abbonamento|allegato|aggiornamento)${E}`)
+      ]
+    },
+    {
+      id: "it.punctuation.accent-errors",
+      category: "punctuation",
+      weight: 2,
+      message: "Accento sbagliato («perchè», «nè», «fà», «quì»): scrivi «perché», «né», «fa», «qui».",
+      patterns: [
+        words([
+          "perchè",
+          "poichè",
+          "affinchè",
+          "benchè",
+          "finchè",
+          "sicchè",
+          "purchè",
+          "giacchè",
+          "cosicchè",
+          "nè",
+          "sè",
+          "trentatrè",
+          "ventitrè",
+          "quarantatrè",
+          "cinquantatrè",
+          "fà",
+          "stà",
+          "sò",
+          "và",
+          "quà",
+          "quì",
+          "blù",
+          "dì addio",
+          "dì di sì",
+          "dì la verità",
+          "dì la tua",
+          "dì basta"
+        ])
+      ]
+    },
+    {
+      id: "it.punctuation.english-dash",
+      category: "punctuation",
+      weight: 2,
+      message: "Lineetta lunga attaccata alle parole, all’inglese: usa virgole o parentesi, o la lineetta media con gli spazi.",
+      patterns: [re(String.raw`(?<=[\p{L}\p{N}])—(?=[\p{L}\p{N}])`, "u")]
+    },
+    {
+      id: "it.punctuation.oxford-comma",
+      category: "punctuation",
+      weight: 2,
+      message: "Virgola prima della «e» finale di un elenco, all’inglese: in italiano l’elenco si chiude senza virgola.",
+      patterns: [re(String.raw`(?<![\p{L}\p{N}'’-])[\p{L}'’-]+,\s+[\p{L}'’-]+(?:\s+[\p{L}'’-]+)?,\s+(?:e|ed|o|od|oppure)\s+[\p{L}'’-]+(?:\s+[\p{L}'’-]+)?(?=\s*[.;:!?)]|\s*$)`, "u")]
+    },
+    {
+      id: "it.punctuation.dramatic-colon",
+      category: "punctuation",
+      weight: 2,
+      message: "Due punti a effetto prima della risposta («Il motivo è semplice: …»): scrivi la risposta e basta.",
+      patterns: [
+        re(String.raw`${B}(?:il\s+motivo\s+è\s+semplice|la\s+risposta\s+è\s+semplice|la\s+ragione\s+è\s+semplice|il\s+segreto\s+è\s+semplice|una\s+cosa\s+è\s+certa|ecco\s+la\s+verità|la\s+verità\s+è\s+(?:una|semplice)|la\s+parola\s+d['’]ordine\s+è(?:\s+una)?|il\s+punto\s+è\s+questo|la\s+chiave\s+è\s+una|la\s+regola\s+è\s+una)\s*:`)
+      ]
+    },
+    {
+      id: "it.punctuation.ellipsis-suspense",
+      category: "punctuation",
+      weight: 1,
+      minCount: 2,
+      message: "Puntini di sospensione per creare attesa: chiudi la frase con il punto e scrivi la cosa.",
+      patterns: [re(String.raw`(?<=\p{L})(?:\.\.\.|…)(?=\s+\p{L})`, "u")]
+    },
+    {
+      id: "it.punctuation.space-before",
+      category: "punctuation",
+      weight: 2,
+      message: "Spazio prima di «?», «!», «:» o «;», alla francese: in italiano il segno va attaccato alla parola.",
+      patterns: [re(String.raw`(?<=[\p{L}\p{N}»”)])[   ][?!;:](?=\s|$)`, "u")]
+    },
+    {
+      id: "it.punctuation.english-numbers",
+      category: "punctuation",
+      weight: 2,
+      message: "Numero od orario in formato inglese («1,250,000», «3.5%», «7:30 PM»): usa «1.250.000», «3,5%», «19.30».",
+      patterns: [
+        re(String.raw`(?<![\p{N}.,])\d{1,3}(?:,\d{3}){2,}(?![\p{N}])`, "u"),
+        re(String.raw`(?<![\p{N}.,])\d{1,3},\d{3}\.\d{1,2}(?![\p{N}])`, "u"),
+        re(String.raw`(?<![\p{N}])\d{1,2}(?::\d{2})?\s?(?:AM|PM|A\.M\.|P\.M\.)(?![\p{L}])`, "u"),
+        re(String.raw`(?<![\p{N}.,])\d+\.\d+\s?%`, "u")
+      ]
+    },
+    {
+      kind: "mix",
+      id: "it.punctuation.apostrophe-mix",
+      category: "punctuation",
+      weight: 1,
+      message: "Apostrofi dritti e tipografici mescolati: qui {side}, nel resto del testo {other}; usane uno solo.",
+      sides: [
+        { label: "apostrofo tipografico ’", patterns: [/(?<=\p{L})’(?=\p{L})/u] },
+        { label: "apostrofo dritto '", patterns: [/(?<=\p{L})'(?=\p{L})/u] }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "it.register.address-mix",
+      category: "register",
+      weight: 2,
+      message: "Forma di cortesia mescolata: qui {side}, nel resto del testo {other}; scegline una per pronomi, verbi e possessivi.",
+      sides: [
+        {
+          label: "tu",
+          patterns: [words(["tu", "ti", "tuo", "tua", "tuoi", "tue", "hai", "puoi", "vuoi", "devi", "per te", "a te", "con te", "contattaci", "scrivici", "chiamaci", "non esitare", "iscriviti", "scopri"])]
+        },
+        {
+          label: "Lei",
+          patterns: [
+            /(?<=[\p{Ll}\p{N},;:]\s|\p{Ll})(?:Lei|La|Le|Sua|Suo|Suoi|Sue)(?![\p{L}\p{M}\p{N}_])(?!\s+\p{Lu})/u,
+            words(["la ringraziamo", "le ricordiamo", "le comunichiamo", "la invitiamo", "la preghiamo", "le scriviamo", "la informiamo", "la contatteremo", "le invieremo", "le rimborseremo", "non esiti", "ci contatti", "ci scriva", "si rivolga"])
+          ]
+        },
+        {
+          label: "voi",
+          patterns: [words(["vi ricordiamo", "vi informiamo", "vi aspettiamo", "vi invitiamo", "vi chiediamo", "vi ringraziamo", "vi scriviamo", "vi auguriamo", "vi scrivo", "vi chiedo", "vostro", "vostra", "vostri", "vostre", "contattateci", "scriveteci", "chiamateci", "potete", "avete", "siete", "non esitate", "iscrivetevi"])]
+        }
+      ]
+    },
+    {
+      id: "it.register.courtesy-pronoun-case",
+      category: "register",
+      weight: 2,
+      message: "Pronome di cortesia nel caso sbagliato: si ringrazia qualcuno («La ringraziamo»), si comunica a qualcuno («Le comunichiamo»).",
+      patterns: [words(["Le ringraziamo", "Le ringrazio", "La comunichiamo", "La comunico", "La ricordiamo", "La ricordo", "Le invitiamo", "Le preghiamo", "Le informiamo", "La chiediamo", "La scriviamo", "La rispondiamo"], { case: true })]
+    },
+    {
+      id: "it.register.servility",
+      category: "register",
+      weight: 2,
+      message: "Formule di servizio accumulate: basta una scusa, se serve, e il passo concreto (chi fa che cosa, entro quando).",
+      patterns: [
+        words([
+          "resto a completa disposizione",
+          "resto a sua completa disposizione",
+          "resto a tua completa disposizione",
+          "restiamo a completa disposizione",
+          "restiamo a sua completa disposizione",
+          "rimango a completa disposizione",
+          "rimaniamo a completa disposizione",
+          "per qualsiasi chiarimento o necessità",
+          "non esiti a contattarci",
+          "non esitare a contattarci",
+          "non esitate a contattarci",
+          "non esiti a contattarmi",
+          "non esitare a contattarmi",
+          "non esitate a contattarmi",
+          "non esitare a chiedere",
+          "saremo lieti di assisterla",
+          "saremo lieti di aiutarti",
+          "saremo lieti di aiutarla",
+          "ci scusiamo sinceramente per il disagio",
+          "disagio arrecato",
+          "la ringraziamo per la pazienza e la comprensione",
+          "grazie per la pazienza e la comprensione",
+          "la sua soddisfazione è la nostra priorità",
+          "la sua soddisfazione è la nostra massima priorità",
+          "la tua soddisfazione è la nostra priorità",
+          "il suo feedback è prezioso",
+          "il tuo feedback è prezioso",
+          "comprendiamo perfettamente la sua frustrazione",
+          "comprendiamo perfettamente il suo disagio",
+          "comprendiamo perfettamente la tua frustrazione"
+        ])
+      ]
+    },
+    {
+      id: "it.register.hype",
+      category: "register",
+      weight: 1,
+      minCount: 2,
+      message: "Enfasi da spot in un testo che informa: metti il dato al posto dell’aggettivo, o togli l’aggettivo.",
+      patterns: [words(["rivoluzionari*", "senza precedenti", "straordinari*", "incredibil*", "unico nel suo genere", "unica nel suo genere", "impareggiabil*", "ineguagliabil*", "strepitos*", "sensazional*", "mozzafiato", "emozioni uniche", "esperienza unica"])]
+    },
+    {
+      id: "it.register.hedge-stack",
+      category: "register",
+      weight: 2,
+      message: "Cautele accatastate sulla stessa affermazione: tienine una sola, della stessa forza.",
+      patterns: [
+        words([
+          "potrebbe potenzialmente",
+          "potrebbero potenzialmente",
+          "può potenzialmente",
+          "possono potenzialmente",
+          "potenzialmente potrebbe",
+          "potenzialmente potrebbero",
+          "potrebbe eventualmente",
+          "potrebbero eventualmente",
+          "potrebbe forse",
+          "potrebbero forse",
+          "forse potrebbe",
+          "forse potrebbero",
+          "in linea di massima tendenzialmente",
+          "tendenzialmente potrebbe",
+          "sembrerebbe in qualche modo",
+          "potrebbe in una certa misura",
+          "potrebbe in qualche modo",
+          "non è da escludere che possa",
+          "non si può escludere che possa",
+          "può variare a seconda di diversi fattori",
+          "dipende da diversi fattori",
+          "dipende da molti fattori",
+          "dipende da numerosi fattori"
+        ])
+      ]
+    },
+    {
+      id: "it.register.bureaucratese",
+      category: "register",
+      weight: 1,
+      minCount: 2,
+      per100: 0.5,
+      message: "Burocratese fuori da un atto amministrativo («a livello di», «in sede di», «la problematica»): scrivi la frase diretta.",
+      patterns: [
+        words([
+          "in un'ottica di",
+          "nell'ottica di",
+          "nell'ambito di",
+          "a livello di",
+          "per quanto concerne",
+          "in merito a",
+          "in merito al",
+          "in merito alla",
+          "in merito ai",
+          "in sede di",
+          "si fa presente che",
+          "al fine di",
+          "la problematica",
+          "le problematiche",
+          "la tematica",
+          "le tematiche",
+          "le tempistiche",
+          "la tempistica",
+          "in riferimento a",
+          "con riferimento a",
+          "con la presente"
+        ])
+      ]
+    },
+    {
+      id: "it.register.announcement-gush",
+      category: "register",
+      weight: 2,
+      message: "Entusiasmo tradotto da LinkedIn («Sono entusiasta di annunciare»): metti la notizia nella prima frase.",
+      patterns: [
+        words([
+          "sono entusiasta di annunciare",
+          "sono entusiasta di condividere",
+          "sono entusiasta di comunicare",
+          "sono entusiasta di annunciarvi",
+          "siamo entusiasti di annunciare",
+          "siamo entusiasti di condividere",
+          "sono felice di annunciare",
+          "sono felice di condividere",
+          "sono felicissimo di annunciare",
+          "sono felicissima di annunciare",
+          "sono orgoglioso di annunciare",
+          "sono orgogliosa di annunciare",
+          "siamo orgogliosi di annunciare",
+          "sono emozionato di annunciare",
+          "sono emozionata di annunciare",
+          "super felice di",
+          "inizia un nuovo capitolo",
+          "un nuovo capitolo inizia",
+          "il viaggio continua",
+          "grato per questo percorso",
+          "grata per questo percorso"
+        ])
+      ]
+    },
+    {
+      kind: "mix",
+      id: "it.quotes.quote-style-mix",
+      category: "quotes",
+      weight: 2,
+      message: "Sistemi di virgolette mescolati: qui {side}, nel resto del testo {other}; usane uno solo (le alte annidate nei caporali vanno bene).",
+      sides: [
+        { label: "caporali «»", patterns: [/(?<!“[^”\n]{0,200})«[^»\n]{1,200}»/u] },
+        { label: "virgolette alte “”", patterns: [/(?<!«[^»\n]{0,200})“[^”\n]{1,200}”/u] },
+        { label: 'virgolette dritte "', patterns: [/(?<![«“][^»”\n]{0,200})(?<![\p{L}\p{N}])"[^"\n]{1,200}"(?![\p{L}\p{N}])/u] }
+      ]
+    },
+    {
+      id: "it.quotes.foreign-guillemets",
+      category: "quotes",
+      weight: 2,
+      message: "Caporali alla francese o alla tedesca («« così »», »così«): in italiano si scrive «così», senza spazi e con le punte verso l’esterno.",
+      patterns: [
+        /«[   ]+(?=[\p{L}\p{N}])/u,
+        /(?<=[\p{L}\p{N}.!?…])[   ]+»/u,
+        /»[\p{L}\p{N}][^«»\n]{0,120}«/u
+      ]
+    },
+    {
+      id: "it.quotes.punctuation-inside",
+      category: "quotes",
+      weight: 2,
+      message: "Virgola o punto della frase dentro le virgolette, all’americana: in italiano la punteggiatura della frase va fuori.",
+      patterns: [/(?<=\p{L}),[»”"](?=\s)/u, /(?<=\p{L})\.[»”](?=[ \t]+\p{Ll})/u]
+    },
+    {
+      id: "it.quotes.cosiddetto-quotes",
+      category: "quotes",
+      weight: 2,
+      message: "«Cosiddetto» più virgolette segna la distanza due volte: tieni uno dei due.",
+      patterns: [re(String.raw`${B}cosiddett[oaie]\s+[«“"‘']`)]
+    },
+    {
+      id: "it.quotes.foreign-words-quoted",
+      category: "quotes",
+      weight: 1,
+      minCount: 2,
+      message: "Parola straniera d’uso comune tra virgolette: lasciala in tondo o mettila in corsivo, sempre allo stesso modo.",
+      patterns: [
+        /[«“"](?:brand|team|call|meeting|smart|smart\s+working|feedback|business|marketing|manager|leader|leadership|startup|start-up|community|engagement|mindset|know-how|target|budget|trend|social|post|online|deadline|break|coach|coaching|network|networking|follow-up|briefing|workshop|webinar|tool|device|cloud|password|login|link|mission|vision|competitor|performance|skill|soft\s+skill)[»”"]/iu
+      ]
+    },
+    {
+      kind: "mix",
+      id: "it.variants.ch-it-vocabulary",
+      category: "variants",
+      weight: 2,
+      message: "Lessico di due varianti nello stesso testo: qui {side}, nel resto {other}; tieni quello del destinatario.",
+      sides: [
+        {
+          label: "it-CH",
+          variants: ["it-CH"],
+          patterns: [words(["natel", "licenza di condurre", "licenza di guida", "autopostale", "autopostali", "autosilo", "classatore", "classatori", "riservazione", "riservazioni", "fa stato", "fanno stato", "in azione fino", "prezzo azione", "prezzi azione", "articoli in azione", "posteggio", "posteggi"])]
+        },
+        {
+          label: "it-IT",
+          variants: IT_VARIANTS,
+          patterns: [words(["patente di guida", "parcheggio multipiano", "parcheggi multipiano", "raccoglitore ad anelli", "raccoglitori ad anelli", "fa fede", "fanno fede", "telefonino", "telefonini", "corriera", "corriere di linea"])]
+        }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "it.variants.natel-cellulare",
+      category: "variants",
+      weight: 1,
+      exceptVariants: IT_VARIANTS,
+      message: "«Natel» e «cellulare» alternati nello stesso testo: qui {side}, altrove {other}; scegline uno.",
+      sides: [
+        { label: "natel", patterns: [words(["natel"])] },
+        { label: "cellulare", patterns: [words(["cellulare", "cellulari"])] }
+      ]
+    },
+    {
+      id: "it.variants.ch-amount-format",
+      category: "variants",
+      weight: 2,
+      variants: ["it-CH"],
+      message: "Importo in franchi con il formato d’Italia («CHF 1.250,00»): in Svizzera si scrive «CHF 1'250.00» o «fr. 1'250.–».",
+      patterns: [
+        /(?<![\p{L}])(?:CHF|[Ff]r\.)\s?\d{1,3}(?:\.\d{3})+(?:,\d{2})?(?![\p{N}])/u,
+        /(?<![\p{L}])(?:CHF|[Ff]r\.)\s?\d+,\d{2}(?![\p{N}])/u,
+        /(?<![\p{N}.,])\d{1,3}(?:\.\d{3})*,\d{2}\s?(?:CHF|franchi)(?![\p{L}])/u
+      ]
+    },
+    {
+      kind: "mix",
+      id: "it.variants.date-format",
+      category: "variants",
+      weight: 1,
+      message: "Date in cifre in due formati: qui {side}, nel resto {other}; in Italia si usa la barra, in Svizzera il punto.",
+      sides: [
+        { label: "date con la barra (12/03/2025)", variants: IT_VARIANTS, patterns: [/(?<![\p{N}/])(?:0?[1-9]|[12]\d|3[01])\/(?:0[1-9]|1[0-2])(?:\/(?:19|20)?\d{2})?(?![\p{N}/])/u] },
+        { label: "date con il punto (12.03.2025)", variants: ["it-CH"], patterns: [/(?<![\p{N}.])(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])\.(?:19|20)\d{2}(?![\p{N}])/u] }
+      ]
+    },
+    {
+      id: "it.variants.wrong-institutions",
+      category: "variants",
+      weight: 2,
+      message: "Ente italiano applicato alla Svizzera («Regione Ticino», «Provincia di Lugano»): in Svizzera ci sono Cantoni e Comuni.",
+      patterns: [words(["Regione Ticino", "Provincia di Lugano", "Provincia del Ticino", "Regione dei Grigioni", "Regione Grigioni", "Provincia di Bellinzona", "Provincia di Locarno", "Provincia di Mendrisio", "Provincia di Coira"], { case: true })]
+    },
+    {
+      id: "it.formatting.closing-heading",
+      category: "formatting",
+      weight: 2,
+      message: "Sezione finale di riepilogo in un testo che ha già detto tutto: toglila, o metti il sommario in testa.",
+      patterns: [/(?<=^[ \t]{0,3}#{1,6}[ \t]+)(?:Conclusione|Punti\s+chiave|Considerazioni\s+finali|Riflessioni\s+finali|Pensieri\s+finali|Riepilogo|Da\s+ricordare)[ \t]*:?[ \t]*$/imu]
+    },
+    {
+      id: "it.formatting.english-capitals",
+      category: "formatting",
+      weight: 2,
+      minCount: 2,
+      message: "Maiuscola all’inglese su mesi, giorni, lingue o nazionalità: in italiano si scrivono minuscoli.",
+      patterns: [
+        /(?<=[\p{Ll}\p{N},]\s)(?:Gennaio|Febbraio|Marzo|Aprile|Maggio|Giugno|Luglio|Agosto|Settembre|Ottobre|Novembre|Dicembre|Lunedì|Martedì|Mercoledì|Giovedì|Venerdì|Sabato|Domenica)(?![\p{L}])/u,
+        /(?<=(?<![\p{L}])(?:(?:in|di)\s|(?:dall|all|dell|nell)['’]))(?:Italiano|Inglese|Tedesco|Francese|Spagnolo|Portoghese|Cinese|Giapponese)(?![\p{L}])/u,
+        /(?<=\p{Ll}\s)(?:Italiani|Italiane|Svizzeri|Tedeschi|Francesi|Spagnoli)(?![\p{L}])/u
+      ]
+    }
+  ],
+  checks: {
+    rhythm: { message: "{count} frasi di fila della stessa lunghezza ({min}–{max} parole): alterna frasi brevi e lunghe." },
+    paragraphs: { message: "{count} paragrafi di fila quasi della stessa misura: lascia che la lunghezza segua il contenuto." },
+    openers: { message: "{count} frasi di fila cominciano con «{word}»: cambia l’attacco o unisci le frasi." },
+    transitions: {
+      message: "{count} frasi su {total} aprono con un connettivo ({list}): tieni solo quelli che servono al ragionamento.",
+      words: words([
+        "inoltre",
+        "infatti",
+        "pertanto",
+        "quindi",
+        "dunque",
+        "perciò",
+        "tuttavia",
+        "di conseguenza",
+        "d'altra parte",
+        "d'altro canto",
+        "in aggiunta",
+        "oltre a ciò",
+        "allo stesso tempo",
+        "parallelamente",
+        "non da ultimo",
+        "detto questo",
+        "in primo luogo",
+        "in secondo luogo",
+        "in terzo luogo",
+        "innanzitutto",
+        "infine",
+        "successivamente",
+        "ciononostante",
+        "nonostante ciò",
+        "in particolare",
+        "nello specifico",
+        "in sintesi",
+        "in conclusione",
+        "insomma",
+        "per questo motivo",
+        "per questa ragione"
+      ])
+    },
+    dashes: {
+      message: "{count} lineette lunghe in {units} parole: per gli incisi usa virgole o parentesi, o la lineetta media con gli spazi, e con parsimonia.",
+      pattern: /(?<=\s)—(?=\s)|(?<=\S)[ \t]?--[ \t]?(?=\S)/u,
+      per100: 0.8
+    },
+    exclamations: { message: "{count} punti esclamativi in {units} parole: usa il punto fermo e tieni l’esclamativo per un’esclamazione vera." },
+    bold: { message: "Grassetto usato {count} volte in {units} parole: nella prosa toglilo, o tienilo per l’unica cosa che il lettore non deve perdere." },
+    boldLead: { message: "{count} voci di elenco di fila aprono con un titoletto in grassetto: se è un ragionamento, torna alla prosa." },
+    emoji: { message: "Emoji come punti elenco o decorazione: in un testo professionale usa trattini, numeri o parole." },
+    titleCase: {
+      message: "Titolo con le iniziali maiuscole all’inglese: in italiano la maiuscola va solo alla prima parola e ai nomi propri.",
+      smallWords: [
+        "il",
+        "lo",
+        "la",
+        "i",
+        "gli",
+        "le",
+        "l",
+        "un",
+        "uno",
+        "una",
+        "di",
+        "a",
+        "da",
+        "in",
+        "con",
+        "su",
+        "per",
+        "tra",
+        "fra",
+        "del",
+        "dello",
+        "della",
+        "dei",
+        "degli",
+        "delle",
+        "al",
+        "allo",
+        "alla",
+        "ai",
+        "agli",
+        "alle",
+        "dal",
+        "dallo",
+        "dalla",
+        "dai",
+        "dagli",
+        "dalle",
+        "nel",
+        "nello",
+        "nella",
+        "nei",
+        "negli",
+        "nelle",
+        "sul",
+        "sullo",
+        "sulla",
+        "sui",
+        "sugli",
+        "sulle",
+        "col",
+        "coi",
+        "e",
+        "ed",
+        "o",
+        "od",
+        "ma",
+        "che",
+        "se",
+        "né",
+        "non",
+        "come",
+        "più"
+      ],
+      contentRatio: 0.75
+    }
+  }
 };
 var it_default = it;
 
 // src/packs/pt.ts
+var PT_SIDE = ["pt-PT", "pt-AO", "pt-MZ"];
+var GERUND = "\\p{L}{2,}(?:ando|endo|indo)";
 var pt = {
   code: "pt",
   name: "Português",
   englishName: "Portuguese",
   variants: ["pt-BR", "pt-PT", "pt-AO", "pt-MZ"],
   units: "words",
+  abbreviations: [
+    "sr",
+    "sra",
+    "srs",
+    "srta",
+    "dr",
+    "dra",
+    "drs",
+    "prof",
+    "profa",
+    "pág",
+    "págs",
+    "ex",
+    "exmo",
+    "exma",
+    "eng",
+    "av",
+    "n.º",
+    "nº",
+    "cia",
+    "ltda",
+    "tel",
+    "obs",
+    "séc",
+    "cap",
+    "art",
+    "arts",
+    "fl",
+    "fls",
+    "depto",
+    "aprox"
+  ],
   detect: {
     stopwords: ["o", "a", "os", "as", "do", "da", "dos", "das", "que", "e", "em", "no", "na", "um", "uma", "para", "com", "não", "por", "mais", "se", "é", "como", "mas", "foi", "ao", "ele", "à", "seu", "sua", "ou", "quando", "muito", "já", "também", "só", "pelo", "pela", "até", "isso", "você", "está", "são", "ser", "tem"],
     hints: /ção|ções|[ãõ]|lh|nh/u
   },
-  rules: [],
-  checks: {}
+  rules: [
+    {
+      id: "pt.phrases.opening-epoch",
+      category: "phrases",
+      weight: 3,
+      message: "Abertura de época que não informa nada; comece pelo fato ou pelo dado.",
+      patterns: [
+        words([
+          "no mundo atual",
+          "nos dias de hoje",
+          "na era digital",
+          "em um mundo cada vez mais",
+          "num mundo cada vez mais",
+          "em um mundo em constante",
+          "num mundo em constante",
+          "no cenário atual",
+          "no atual cenário",
+          "vivemos em uma era",
+          "vivemos numa era",
+          "em uma era dominada por",
+          "numa era dominada por",
+          "com o avanço da tecnologia"
+        ])
+      ]
+    },
+    {
+      id: "pt.phrases.importance-announcement",
+      category: "phrases",
+      weight: 3,
+      message: "Anuncia que algo importa em vez de dizê-lo; apague o anúncio e deixe a frase.",
+      patterns: [
+        words([
+          "é importante ressaltar",
+          "é importante destacar",
+          "é importante salientar",
+          "é importante notar",
+          "é importante lembrar",
+          "é importante frisar",
+          "é fundamental lembrar",
+          "vale ressaltar",
+          "vale destacar",
+          "vale salientar",
+          "vale lembrar que",
+          "cabe ressaltar",
+          "cabe destacar",
+          "convém salientar",
+          "importa referir",
+          "refira-se que",
+          "não podemos esquecer que"
+        ])
+      ]
+    },
+    {
+      id: "pt.phrases.crucial-role",
+      category: "phrases",
+      weight: 3,
+      message: "“Desempenha um papel crucial” infla a frase; diga o que a coisa faz.",
+      patterns: [
+        new RegExp(`${B}(?:desempenh|exerc|cumpr)\\p{L}*\\s+(?:um\\s+)?papel\\s+(?:crucial|fundamental|essencial|vital|decisivo|central|primordial|importante)${E}`, "iu"),
+        words(["tem um papel fundamental", "tem um papel crucial", "têm um papel fundamental", "de suma importância", "é peça-chave"])
+      ]
+    },
+    {
+      id: "pt.phrases.buzz-verbs",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Verbo de apresentação comercial; use o verbo concreto (aumentar, cortar, reunir) e a medida.",
+      patterns: [words(["alavanc*", "potencializ*", "impulsion*", "maximiz*", "catalis*", "fomentar", "fomenta", "fomentam"])]
+    },
+    {
+      id: "pt.phrases.journey-dive",
+      category: "phrases",
+      weight: 2,
+      message: "Metáfora de jornada ou mergulho para um processo comum; diga o que o texto explica.",
+      patterns: [
+        words([
+          "vamos mergulhar",
+          "mergulhar no universo",
+          "mergulhar no mundo",
+          "mergulho profundo",
+          "mergulhar fundo",
+          "mergulhe de cabeça",
+          "embarcar nesta jornada",
+          "embarcar nessa jornada",
+          "embarque nesta jornada",
+          "embarcar numa jornada",
+          "embarcar em uma jornada",
+          "nesta jornada",
+          "nessa jornada",
+          "sua jornada",
+          "jornada mais transformadora",
+          "desvendar os segredos",
+          "navegar pelo universo",
+          "trilhar o caminho"
+        ])
+      ]
+    },
+    {
+      id: "pt.phrases.unlock-potential",
+      category: "phrases",
+      weight: 2,
+      message: "Promessa de potencial escondido; nomeie o resultado e a condição.",
+      patterns: [
+        words([
+          "desbloquear o potencial",
+          "desbloquear todo o potencial",
+          "desbloqueie o seu potencial",
+          "desbloqueie seu potencial",
+          "liberar todo o potencial",
+          "liberar todo o seu potencial",
+          "a chave para o sucesso",
+          "o segredo do sucesso",
+          "levar ao próximo nível",
+          "leve ao próximo nível",
+          "para o próximo nível",
+          "elevar a outro patamar",
+          "pavimentar o caminho"
+        ])
+      ]
+    },
+    {
+      id: "pt.phrases.inflated-adjectives",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Adjetivo de vitrine que cabe em qualquer produto; troque pela característica que o justifica ou corte.",
+      patterns: [words(["robust*", "inovador", "inovadora", "inovadores", "inovadoras", "holístic*", "disruptiv*", "de ponta", "sem precedentes", "de excelência", "eficaz e eficiente", "vibrante", "vibrantes", "fascinante", "fascinantes"])]
+    },
+    {
+      id: "pt.phrases.true-landmark",
+      category: "phrases",
+      weight: 2,
+      message: "“Um verdadeiro…” só acrescenta ênfase; corte e fique com o fato que motivou o elogio.",
+      patterns: [words(["um verdadeiro divisor", "uma verdadeira revolução", "um verdadeiro marco", "uma verdadeira aula", "um verdadeiro parceiro", "um verdadeiro laboratório", "um autêntico tesouro", "divisor de águas"])]
+    },
+    {
+      id: "pt.phrases.intensifiers",
+      category: "phrases",
+      weight: 1,
+      minCount: 3,
+      message: "Advérbios de grau empilhados; corte-os ou ponha o número.",
+      patterns: [words(["extremamente", "incrivelmente", "verdadeiramente", "significativamente", "profundamente", "definitivamente", "absolutamente", "sem dúvida alguma", "altamente"])]
+    },
+    {
+      id: "pt.phrases.connectors",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Conector de manual no início da frase; quase sempre a ligação fica clara sem ele.",
+      patterns: [
+        words(["além disso", "adicionalmente", "ademais", "outrossim", "nesse sentido", "neste sentido", "nesse contexto", "neste contexto", "dessa forma", "desta forma", "sendo assim", "diante disso", "com isso em mente", "paralelamente"], { start: true })
+      ]
+    },
+    {
+      id: "pt.phrases.wrap-up",
+      category: "phrases",
+      weight: 2,
+      message: "Fecho de redação escolar que repete o texto; termine na última informação nova.",
+      patterns: [words(["em suma", "em resumo", "em conclusão", "concluindo", "resumindo", "por último, mas não menos importante", "em última análise", "no fim das contas", "portanto, fica claro"], { start: true })]
+    },
+    {
+      id: "pt.phrases.chatbot-opening",
+      category: "phrases",
+      weight: 3,
+      message: "Fala de assistente colada no texto; apague tudo antes da primeira linha do texto em si.",
+      patterns: [
+        words([
+          "claro! aqui está",
+          "claro, aqui está",
+          "com certeza! aqui está",
+          "aqui está uma versão",
+          "aqui está o texto",
+          "segue abaixo o texto",
+          "ótima pergunta",
+          "excelente pergunta",
+          "que ótima pergunta",
+          "como modelo de linguagem",
+          "como uma ia",
+          "claro! aqui tem",
+          "claro, aqui tem",
+          "com todo o gosto!"
+        ])
+      ]
+    },
+    {
+      id: "pt.phrases.chatbot-closing",
+      category: "phrases",
+      weight: 3,
+      message: "Oferta de ajuda do assistente que sobrou no fim; corte ou escreva o contato real.",
+      patterns: [
+        words([
+          "espero que isso ajude",
+          "espero que isto ajude",
+          "espero ter ajudado",
+          "espero que tenha ajudado",
+          "se precisar de mais alguma coisa, é só",
+          "posso ajudar em mais alguma coisa",
+          "posso ajudar com mais alguma coisa",
+          "sinta-se à vontade para",
+          "me avise se quiser",
+          "diga-me se precisar",
+          "não hesite em",
+          "não hesitem em"
+        ])
+      ]
+    },
+    {
+      id: "pt.phrases.seo-metadiscourse",
+      category: "phrases",
+      weight: 2,
+      message: "O texto fala de si mesmo em vez de começar; entre direto no assunto.",
+      patterns: [
+        words([
+          "neste artigo, vamos",
+          "neste artigo vamos",
+          "neste post, você vai",
+          "neste post você vai",
+          "pensando nisso, preparamos",
+          "pensando nisso,",
+          "confira a seguir",
+          "guia completo",
+          "tudo o que você precisa saber",
+          "tudo que você precisa saber",
+          "vamos lá?",
+          "acompanhe!"
+        ])
+      ]
+    },
+    {
+      id: "pt.phrases.false-reveal",
+      category: "phrases",
+      weight: 2,
+      message: "Falsa revelação antes de um fato comum; diga o fato.",
+      patterns: [words(["não é segredo que", "não é de hoje que", "você sabia que", "imagine a seguinte situação", "e se eu te dissesse", "mas nem tudo foram flores", "mas nem tudo são flores"])]
+    },
+    {
+      id: "pt.phrases.scenario-nouns",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "Substantivo de enchimento (cenário, ecossistema, universo); fale do assunto direto.",
+      patterns: [words(["no cenário", "neste cenário", "nesse cenário", "no atual cenário", "ecossistema", "no universo do", "no universo da", "no universo dos", "no universo das", "no panorama"])]
+    },
+    {
+      id: "pt.structures.not-only-but-also",
+      category: "structures",
+      weight: 2,
+      message: "“Não apenas…, mas também…” dá ar de argumento a uma soma; junte com “e”.",
+      patterns: [
+        words([
+          "não apenas … mas também",
+          "não só … como também",
+          "não só … mas também",
+          "não somente … mas também",
+          "não apenas … como também",
+          "não apenas … mas sim",
+          "não é apenas … mas também",
+          "não é só … mas também"
+        ])
+      ]
+    },
+    {
+      id: "pt.structures.not-x-but-y",
+      category: "structures",
+      weight: 2,
+      message: "Nega uma ideia que ninguém defendeu para soar profundo; afirme diretamente.",
+      patterns: [
+        words(["não se trata apenas de", "não se trata só de", "não se trata somente de", "não é só sobre", "não é apenas sobre", "não é sobre … é sobre"]),
+        new RegExp(`${B}não é (?:(?:apenas|só|somente)\\s)?(?:um|uma)\\s[^.;\\n]{1,50}[,;—–]\\s*é (?:um|uma)${E}`, "iu"),
+        atStart("mais do que (?:um|uma) [^.,;\\n]{1,40}, [^.;\\n]{0,40}(?:é|são) (?:um|uma)(?![\\p{L}])", "iu")
+      ]
+    },
+    {
+      id: "pt.structures.whether-you",
+      category: "structures",
+      weight: 2,
+      message: "“Seja você… ou…” amplia o público para todo mundo; diga para quem é ou corte.",
+      patterns: [words(["seja você um", "seja você uma", "quer seja … quer seja", "seja para … ou para", "não importa se você é"])]
+    },
+    {
+      id: "pt.structures.staged-reveal",
+      category: "structures",
+      weight: 3,
+      message: "Pergunta que o próprio texto responde, para criar suspense; diga o resultado junto da causa.",
+      patterns: [
+        atStart("(?:o resultado|a resposta|o segredo|a solução|o motivo|a diferença)\\?", "iu"),
+        words(["mas afinal,", "já se perguntou", "e por que isso importa", "e o melhor:", "mas não para por aí", "a resposta é simples", "a resposta é: sim"])
+      ]
+    },
+    {
+      id: "pt.structures.gerund-tail",
+      category: "structures",
+      weight: 2,
+      message: "Gerúndio de comentário pendurado no fim da frase; corte-o ou faça dele uma frase com sujeito.",
+      patterns: [/,\s+(?:garantindo|proporcionando|contribuindo|reforçando|evidenciando|consolidando|promovendo|fortalecendo|potencializando|impulsionando|assegurando|demonstrando)(?![\p{L}])/iu]
+    },
+    {
+      id: "pt.structures.support-verb",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Verbo-suporte com substantivo (“realizar a análise”); use o verbo simples.",
+      patterns: [
+        words([
+          "realizar a análise",
+          "realizar o pagamento",
+          "efetuar o pagamento",
+          "efetue o pagamento",
+          "realizar o login",
+          "realizar login",
+          "efetuar o login",
+          "efetuar login",
+          "realizar o cadastro",
+          "a realização do",
+          "a realização da",
+          "proceder à",
+          "fazer a implementação",
+          "promover a melhoria",
+          "realizar o envio",
+          "realize o envio",
+          "efetuar a compra"
+        ])
+      ]
+    },
+    {
+      id: "pt.structures.impersonal-frame",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "Moldura impessoal de laudo; ponha o sujeito real na frente.",
+      patterns: [words(["é possível perceber que", "é possível observar que", "é possível notar que", "pode-se observar que", "pode-se perceber que", "observa-se que", "nota-se que", "percebe-se que"])]
+    },
+    {
+      id: "pt.structures.when-it-comes",
+      category: "structures",
+      weight: 2,
+      message: "“Quando se trata de” decalca “when it comes to”; comece pelo próprio assunto.",
+      patterns: [words(["quando se trata de", "quando o assunto é", "em se tratando de"])]
+    },
+    {
+      id: "pt.structures.verb-calques",
+      category: "structures",
+      weight: 2,
+      message: "Decalque de verbo do inglês; use o verbo português (candidatar-se, resolver, perceber).",
+      patterns: [
+        words([
+          "aplicar para a vaga",
+          "aplicar para uma vaga",
+          "aplicar para vagas",
+          "aplicou para a vaga",
+          "endereçar o problema",
+          "endereçar um problema",
+          "endereçar essa questão",
+          "endereçar a questão",
+          "endereçar os desafios",
+          "realizou que",
+          "realizei que",
+          "performar",
+          "performou"
+        ])
+      ]
+    },
+    {
+      id: "pt.structures.false-friends",
+      category: "structures",
+      weight: 2,
+      message: "Falso amigo do inglês; use o termo português (completo, obrigatório, aleatório, público).",
+      patterns: [
+        words([
+          "relatório compreensivo",
+          "guia compreensivo",
+          "análise compreensiva",
+          "visão compreensiva",
+          "abordagem compreensiva",
+          "mandatório",
+          "mandatória",
+          "mandatórios",
+          "mandatórias",
+          "randômico",
+          "randômica",
+          "randômicos",
+          "randômicas",
+          "nossa audiência",
+          "sua audiência"
+        ])
+      ]
+    },
+    {
+      id: "pt.structures.gerundismo",
+      category: "structures",
+      weight: 3,
+      message: "Gerundismo de telemarketing (“vou estar enviando”); escreva “vou enviar” ou o futuro simples.",
+      patterns: [
+        new RegExp(`${B}(?:vou|vai|vamos|vão|irei|irá|iremos|irão|posso|pode|podemos|podem|poderá|poderemos)\\s+estar\\s+${GERUND}${E}`, "iu"),
+        new RegExp(`${B}(?:estarei|estaremos|estará|estarão)\\s+${GERUND}${E}`, "iu")
+      ]
+    },
+    {
+      id: "pt.structures.ira-future",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "“Irá + infinitivo” em série traduz “will”; use “vai”, o presente ou o futuro simples.",
+      patterns: [new RegExp(`${B}(?:irá|iremos|irão)\\s+\\p{L}{2,}r${E}`, "iu")]
+    },
+    {
+      id: "pt.structures.triads",
+      category: "structures",
+      weight: 1,
+      minCount: 3,
+      per100: 1.2,
+      message: "Tríades em série (“rápido, seguro e eficiente”); conte os itens que o texto sustenta.",
+      patterns: [new RegExp(`${B}\\p{L}{4,},\\s\\p{L}{4,}\\s+e\\s+\\p{L}{4,}${E}`, "u")]
+    },
+    {
+      id: "pt.rhythm.punchline",
+      category: "rhythm",
+      weight: 2,
+      message: "Frase de efeito curta depois do conteúdo; corte, a informação já estava dita.",
+      patterns: [atStart("(?:simples assim|sem rodeios|pense nisso|e funciona|fica a dica|ponto final)[.!]", "iu")]
+    },
+    {
+      id: "pt.rhythm.moral-tail",
+      category: "rhythm",
+      weight: 2,
+      message: "Moral no fim do parágrafo explicando o que o leitor acabou de ler; termine na informação.",
+      patterns: [words(["isso faz toda a diferença", "o que faz toda a diferença", "e isso é só o começo", "e isso é apenas o começo"])]
+    },
+    {
+      id: "pt.punctuation.unspaced-dash",
+      category: "punctuation",
+      weight: 2,
+      message: "Travessão colado às palavras, à inglesa; use vírgula ou parênteses, ou ponha espaço dos dois lados.",
+      patterns: [/(?<=\p{L})—(?=\p{L})/u]
+    },
+    {
+      id: "pt.punctuation.colon-capital",
+      category: "punctuation",
+      weight: 1,
+      minCount: 2,
+      message: "Maiúscula depois de dois-pontos, à inglesa; em português segue minúscula.",
+      patterns: [/(?<=\p{Ll}):[ \t]+(?:Os|As|O|A|Um|Uma|Use|Mais|Menos|Este|Esta|Isso|Isto|Você|Seu|Sua|Seus|Suas|Não|Basta|Clique|Faça)(?![\p{L}])/u]
+    },
+    {
+      id: "pt.punctuation.serial-comma",
+      category: "punctuation",
+      weight: 1,
+      message: "Vírgula antes do “e” final da enumeração, à inglesa; tire a vírgula.",
+      patterns: [/,[ \t][\p{L}-]{2,30},[ \t]e[ \t][\p{L}-]{2,30}(?=[.;:!?)]|$)/mu]
+    },
+    {
+      id: "pt.punctuation.english-numbers",
+      category: "punctuation",
+      weight: 2,
+      message: "Número, data ou moeda no formato inglês; use vírgula decimal, “R$ 50”, “20 €”, “30 de novembro”, “1º”.",
+      patterns: [
+        /(?<![\p{L}\p{N}.,])\d{1,3}\.\d{1,2}(?=\s+(?:milhões|milhão|mil|bilhões|bilhão|por cento)(?![\p{L}]))/iu,
+        /(?<![\p{L}$])\$\s?\d/u,
+        /€\s?\d/u,
+        /(?<![\p{N}])\d{1,2}:\d{2}\s?(?:AM|PM|am|pm)(?![\p{L}])/u,
+        /(?<![\p{N}])\d°(?=\s+\p{Ll})/u,
+        /(?<![\p{L}])(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+\d{1,2}(?![\p{N}:h])/iu
+      ]
+    },
+    {
+      id: "pt.punctuation.ellipsis-suspense",
+      category: "punctuation",
+      weight: 1,
+      minCount: 2,
+      message: "Reticências de suspense no meio da frase; termine com ponto e diga o que aconteceu.",
+      patterns: [/(?<=\p{L})(?:\.\.\.|…)(?=\s+\p{Ll})/u]
+    },
+    {
+      kind: "mix",
+      id: "pt.register.address-mix",
+      category: "register",
+      weight: 2,
+      message: "Tratamento misturado: “{match}” ({side}) num texto que usa {other}; mantenha um só.",
+      sides: [
+        { label: "você", patterns: [words(["você"])] },
+        { label: "tu", patterns: [words(["tu", "teu", "tua", "teus", "tuas", "contigo"])] }
+      ]
+    },
+    {
+      id: "pt.register.bureaucratese",
+      category: "register",
+      weight: 2,
+      message: "Burocratês de ofício; use pronome comum, “sobre” ou o verbo simples.",
+      patterns: [
+        words([
+          "a nível de",
+          "no que tange",
+          "no que concerne",
+          "haja vista",
+          "face ao exposto",
+          "venho por meio deste",
+          "venho por meio desta",
+          "vimos por meio deste",
+          "conforme supracitado",
+          "supracitad*",
+          "segue em anexo"
+        ]),
+        new RegExp(`${B}(?:o mesmo|a mesma)\\s+(?:será|foi|está|encontra-se|se encontra|deverá|poderá)${E}`, "iu")
+      ]
+    },
+    {
+      id: "pt.register.corporate",
+      category: "register",
+      weight: 1,
+      minCount: 2,
+      message: "Corporativês abstrato; diga o que a equipe faz e para quem.",
+      patterns: [words(["agregar valor", "agrega valor", "entregar resultados", "soluções inovadoras", "foco no cliente", "sinergia", "sinergias", "alinhamento estratégico", "stakeholders", "mindset", "ressignific*", "protagonismo", "engajamento"])]
+    },
+    {
+      id: "pt.register.hype",
+      category: "register",
+      weight: 2,
+      message: "Superlativo sem prova; troque pelo fato que o texto tem ou baixe o tom.",
+      patterns: [
+        words([
+          "método revolucionário",
+          "produto revolucionário",
+          "solução revolucionária",
+          "tecnologia revolucionária",
+          "o melhor do mercado",
+          "nunca foi tão fácil",
+          "que vai mudar a sua vida",
+          "que vai mudar sua vida",
+          "imperdível",
+          "sem igual",
+          "resultados extraordinários",
+          "solução definitiva",
+          "a solução perfeita"
+        ])
+      ]
+    },
+    {
+      id: "pt.register.coach",
+      category: "register",
+      weight: 2,
+      message: "Frase de coach no meio do texto; corte ou troque por um conselho prático.",
+      patterns: [words(["saia da sua zona de conforto", "sair da zona de conforto", "acredite no seu potencial", "o sucesso é uma jornada", "não um destino", "lembre-se:"])]
+    },
+    {
+      id: "pt.register.servility",
+      category: "register",
+      weight: 2,
+      message: "Cortesia em camadas antes da informação; uma desculpa curta e o próximo passo bastam.",
+      patterns: [
+        words([
+          "lamentamos profundamente",
+          "agradecemos imensamente",
+          "sua satisfação é nossa prioridade",
+          "a sua satisfação é a nossa prioridade",
+          "estamos à inteira disposição",
+          "estamos à total disposição",
+          "totalmente à disposição",
+          "entendemos perfeitamente a sua frustração",
+          "entendemos perfeitamente sua frustração",
+          "qualquer inconveniente",
+          "ficamos muito felizes com o seu contato",
+          "seu feedback é muito valioso"
+        ])
+      ]
+    },
+    {
+      id: "pt.register.hedge-stack",
+      category: "register",
+      weight: 2,
+      message: "Ressalvas empilhadas; deixe uma só, no grau que o autor quer.",
+      patterns: [words(["pode potencialmente", "podem potencialmente", "pode, potencialmente", "talvez possa", "talvez possam", "geralmente tende", "é possível que possa", "pode eventualmente vir a", "pode, eventualmente, vir a", "em certa medida, de alguma forma"])]
+    },
+    {
+      id: "pt.register.false-balance",
+      category: "register",
+      weight: 2,
+      message: "Falso equilíbrio que evita posição; mantenha a posição do autor ou deixe os fatos de cada lado.",
+      patterns: [words(["ambos os lados têm argumentos válidos", "os dois lados têm argumentos válidos", "existem prós e contras", "não existe resposta certa", "cada caso é um caso", "tudo depende do contexto"])]
+    },
+    {
+      kind: "mix",
+      id: "pt.quotes.curly-vs-angle",
+      category: "quotes",
+      weight: 2,
+      message: "Aspas {side} num texto que usa {other}; no Brasil “ ”, em Portugal « » (com “ ” dentro).",
+      sides: [
+        { label: "“ ”", variants: ["pt-BR"], patterns: [/(?<!«[^»\n]{0,200})“[^”\n]{1,200}”/u] },
+        { label: "« »", variants: PT_SIDE, patterns: [/«[^»\n]{1,200}»/u] }
+      ]
+    },
+    {
+      id: "pt.quotes.straight-quotes",
+      category: "quotes",
+      weight: 1,
+      message: "Aspas retas de máquina de escrever; use “ ” (pt-BR) ou « » (pt-PT).",
+      patterns: [/(?<![\p{L}\p{N}=])"[^"\n]{1,120}"(?![\p{L}\p{N}])/u]
+    },
+    {
+      id: "pt.quotes.comma-inside",
+      category: "quotes",
+      weight: 1,
+      message: "Vírgula antes de fechar as aspas, à americana; em português ela vai fora se não pertence à citação.",
+      patterns: [/(?<=\p{L}),(?=[”»])/u]
+    },
+    {
+      id: "pt.quotes.dialogue-quotes",
+      category: "quotes",
+      weight: 1,
+      minCount: 2,
+      message: "Diálogo marcado com aspas à inglesa; na prosa em português a fala abre com travessão.",
+      patterns: [/[”"»]\s?,\s?(?:perguntou|respondeu|disse|gritou|murmurou|explicou|retrucou)(?![\p{L}])/iu]
+    },
+    {
+      kind: "mix",
+      id: "pt.variants.br-pt-vocabulary",
+      category: "variants",
+      weight: 2,
+      message: "Vocabulário misturado: “{match}” é {side}, e o resto do texto é {other}.",
+      sides: [
+        {
+          label: "pt-BR",
+          variants: ["pt-BR"],
+          patterns: [
+            words([
+              "ônibus",
+              "celular",
+              "celulares",
+              "usuário",
+              "usuários",
+              "usuária",
+              "usuárias",
+              "equipe",
+              "equipes",
+              "café da manhã",
+              "geladeira",
+              "banheiro",
+              "xícara",
+              "trem",
+              "trens",
+              "metrô",
+              "carteira de motorista",
+              "cardápio",
+              "aplicativo",
+              "aplicativos",
+              "tela",
+              "telas"
+            ])
+          ]
+        },
+        {
+          label: "pt-PT",
+          variants: PT_SIDE,
+          patterns: [
+            words([
+              "autocarro",
+              "autocarros",
+              "telemóvel",
+              "telemóveis",
+              "ecrã",
+              "ecrãs",
+              "utilizador",
+              "utilizadores",
+              "utilizadora",
+              "equipa",
+              "equipas",
+              "pequeno-almoço",
+              "frigorífico",
+              "casa de banho",
+              "chávena",
+              "comboio",
+              "comboios",
+              "carta de condução",
+              "ementa",
+              "ficheiro",
+              "ficheiros",
+              "descarregar",
+              "descarregue",
+              "palavra-passe"
+            ])
+          ]
+        }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "pt.variants.br-pt-spelling",
+      category: "variants",
+      weight: 2,
+      message: "Grafia misturada: “{match}” segue a norma {side}, e o resto do texto a {other}.",
+      sides: [
+        {
+          label: "pt-BR",
+          variants: ["pt-BR"],
+          patterns: [
+            words([
+              "econômic*",
+              "gênero",
+              "gêneros",
+              "Antônio",
+              "fenômeno",
+              "fenômenos",
+              "recepção",
+              "percepção",
+              "concepção",
+              "aspecto",
+              "aspectos",
+              "contato",
+              "contatos",
+              "conosco",
+              "registro",
+              "registros",
+              "acadêmic*",
+              "bebê",
+              "tênis",
+              "cômodo",
+              "incômodo",
+              "Amazônia",
+              "câmera"
+            ])
+          ]
+        },
+        {
+          label: "pt-PT",
+          variants: PT_SIDE,
+          patterns: [
+            words([
+              "económic*",
+              "género",
+              "géneros",
+              "António",
+              "fenómeno",
+              "fenómenos",
+              "receção",
+              "perceção",
+              "conceção",
+              "aspeto",
+              "aspetos",
+              "contacto",
+              "contactos",
+              "connosco",
+              "registo",
+              "registos",
+              "académic*",
+              "bebé",
+              "ténis",
+              "cómodo",
+              "incómodo",
+              "Amazónia"
+            ])
+          ]
+        }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "pt.variants.progressive",
+      category: "variants",
+      weight: 2,
+      message: "Ação em curso misturada: “{match}” é {side}, e o resto do texto é {other} (pt-BR “estou fazendo”, pt-PT “estou a fazer”).",
+      sides: [
+        {
+          label: "pt-BR",
+          variants: ["pt-BR"],
+          patterns: [new RegExp(`${B}(?:estou|está|estamos|estão|estava|estavam|estará|estarei|estaremos|fico|ficamos)\\s+${GERUND}${E}`, "iu")]
+        },
+        {
+          label: "pt-PT",
+          variants: PT_SIDE,
+          patterns: [new RegExp(`${B}(?:estou|está|estamos|estão|estava|estavam|estará|estarei|estaremos|fico|ficamos)\\s+a\\s+\\p{L}{2,}(?:ar|er|ir)${E}`, "iu")]
+        }
+      ]
+    },
+    {
+      id: "pt.variants.pt-proclisis",
+      category: "variants",
+      weight: 2,
+      variants: PT_SIDE,
+      message: "Próclise à brasileira num texto europeu; em pt-PT escreva “disse-me”, “trata-se”, “contacte-nos”.",
+      patterns: [
+        atStart("(?:me|te|lhe|lhes)\\s+\\p{L}{2,}|se\\s+(?:trata|tornou|torna|encontra|chama)(?![\\p{L}])|nos\\s+(?:avise|contacte|contate|envie|diga|ligue|escreva)(?![\\p{L}])", "iu"),
+        new RegExp(`${B}(?:ele|ela|eles|elas|você|eu)\\s+(?:me|te|lhe|nos)\\s+(?:disse|deu|pediu|enviou|mandou|contou|ligou|falou|explicou|perguntou)${E}`, "iu"),
+        new RegExp(`,\\s+(?:nos|me)\\s+(?:contacte|contate|avise|envie|diga|ligue)${E}`, "iu")
+      ]
+    },
+    {
+      id: "pt.variants.br-mesoclisis",
+      category: "variants",
+      weight: 1,
+      variants: ["pt-BR"],
+      message: "Mesóclise num texto brasileiro soa pomposa; prefira “vamos enviar a você” ou “lhe enviaremos”.",
+      patterns: [/\p{L}{2,}-(?:lhe|lhes|me|te|se|nos|vos|o|a|os|as)-(?:ei|ás|á|emos|eis|ão|ia|ias|íamos|íeis|iam)(?![\p{L}])/u]
+    },
+    {
+      id: "pt.variants.bilhao-pt",
+      category: "variants",
+      weight: 2,
+      variants: PT_SIDE,
+      message: "“Bilhão” é brasileiro; em pt-PT escreva “mil milhões” (e “bilião” vale 10¹²).",
+      patterns: [words(["bilhão", "bilhões", "trilhão", "trilhões"])]
+    },
+    {
+      id: "pt.variants.pre-agreement-spelling",
+      category: "variants",
+      weight: 2,
+      message: "Grafia anterior ao Acordo de 1990; escreva “ideia”, “voo”, “frequente”, “atual”, “ação”, “ótimo”, “projeto”.",
+      patterns: [
+        words([
+          "idéia",
+          "idéias",
+          "vôo",
+          "vôos",
+          "freqüente*",
+          "lingüiça",
+          "conseqüência*",
+          "agüentar",
+          "tranqüil*",
+          "auto-estima",
+          "pára-quedas",
+          "actual",
+          "actualmente",
+          "acção",
+          "acções",
+          "direcção",
+          "óptimo",
+          "óptima",
+          "projecto",
+          "projectos",
+          "objectivo",
+          "objectivos",
+          "colecção",
+          "facturação",
+          "factura"
+        ])
+      ]
+    },
+    {
+      id: "pt.variants.possessive-article",
+      category: "variants",
+      weight: 1,
+      minCount: 2,
+      variants: PT_SIDE,
+      message: "Possessivo sem artigo, à brasileira; em pt-PT escreva “o seu”, “a sua”.",
+      patterns: [new RegExp(`${B}(?:confirme|altere|atualize|verifique|introduza|insira|aceda|guarde|consulte|acompanhe)\\s+(?:seu|sua|seus|suas)${E}`, "iu")]
+    },
+    {
+      id: "pt.formatting.closing-heading",
+      category: "formatting",
+      weight: 2,
+      message: "Seção de fechamento que repete o texto; se os pontos já foram ditos, corte.",
+      patterns: [/(?<=^[ \t]{0,3}#{1,6}[ \t]+)(?:conclusão|considerações finais|em resumo|resumindo|principais pontos|pontos-chave|principais conclusões|tl;?dr)[ \t]*:?[ \t]*$/imu]
+    },
+    {
+      id: "pt.formatting.guide-heading",
+      category: "formatting",
+      weight: 2,
+      message: "Título de “guia completo” feito para buscador; um título simples sobre o assunto basta.",
+      patterns: [/(?<=^[ \t]{0,3}#{1,6}[ \t]+)[^\n]{0,60}?(?:guia completo|guia definitivo|tudo o que você precisa saber|tudo que você precisa saber)/imu]
+    },
+    {
+      id: "pt.formatting.hashtag-stack",
+      category: "formatting",
+      weight: 2,
+      message: "Hashtags empilhadas no fim do post; uma ou duas específicas bastam.",
+      patterns: [/(?<![\p{L}\p{N}#])(?:#[\p{L}\p{N}_]{2,40}[ \t]+){3,8}#[\p{L}\p{N}_]{2,40}/u]
+    },
+    {
+      id: "pt.formatting.engagement-cta",
+      category: "formatting",
+      weight: 2,
+      message: "Pedido genérico de comentário; troque por uma pergunta real ou corte.",
+      patterns: [words(["comenta aqui", "comente aqui", "deixe seu comentário", "deixe o seu comentário", "salve este post", "marque um amigo", "compartilhe com quem", "me conta nos comentários", "conta aqui nos comentários"])]
+    }
+  ],
+  checks: {
+    rhythm: { message: "{count} frases seguidas com tamanho parecido ({min}–{max} palavras); alterne frases curtas e longas." },
+    paragraphs: { message: "{count} parágrafos seguidos quase do mesmo tamanho; deixe o tamanho seguir o assunto." },
+    openers: { message: "{count} frases seguidas começam com “{word}”; varie o começo das frases." },
+    transitions: {
+      message: "{count} de {total} frases deste parágrafo abrem com conector ({list}); fique só com os que a lógica pede.",
+      words: words([
+        "além disso",
+        "adicionalmente",
+        "ademais",
+        "outrossim",
+        "no entanto",
+        "contudo",
+        "todavia",
+        "portanto",
+        "dessa forma",
+        "desta forma",
+        "nesse sentido",
+        "neste sentido",
+        "por outro lado",
+        "por fim",
+        "em seguida",
+        "primeiramente",
+        "em primeiro lugar",
+        "sendo assim",
+        "consequentemente",
+        "paralelamente",
+        "em suma",
+        "em resumo",
+        "finalmente",
+        "diante disso"
+      ])
+    },
+    dashes: {
+      message: "{count} travessões colados às palavras em {units} palavras, à inglesa; use vírgulas ou parênteses, ou o travessão com espaços.",
+      pattern: /(?<=\S)—|—(?=\S)/u,
+      minCount: 2,
+      per100: 0.5
+    },
+    exclamations: { message: "{count} pontos de exclamação em {units} palavras; deixe no máximo um." },
+    bold: { message: "Negrito usado {count} vezes em {units} palavras; guarde-o para o único aviso que o leitor não pode perder." },
+    boldLead: { message: "{count} itens seguidos abrem com rótulo em negrito; frases simples costumam ler melhor." },
+    emoji: { message: "Emoji como marcador ou enfeite; use palavras ou uma lista simples." },
+    titleCase: {
+      message: "Título com maiúscula em todas as palavras, à inglesa; em português só a primeira palavra e os nomes próprios.",
+      smallWords: [
+        "o",
+        "a",
+        "os",
+        "as",
+        "um",
+        "uma",
+        "uns",
+        "umas",
+        "de",
+        "do",
+        "da",
+        "dos",
+        "das",
+        "em",
+        "no",
+        "na",
+        "nos",
+        "nas",
+        "por",
+        "pelo",
+        "pela",
+        "pelos",
+        "pelas",
+        "para",
+        "pra",
+        "com",
+        "sem",
+        "sob",
+        "sobre",
+        "e",
+        "ou",
+        "mas",
+        "que",
+        "se",
+        "ao",
+        "aos",
+        "à",
+        "às",
+        "num",
+        "numa",
+        "entre",
+        "até",
+        "como"
+      ],
+      contentRatio: 0.75
+    }
+  }
 };
 var pt_default = pt;
 
 // src/packs/zh.ts
+var HAN3 = "\\p{Script=Han}";
+var SIMPLIFIED = "这们个说时为对发会来过还进没现开关见问题间学长东车门马书区应经边结数据软网络视频认设读请样传让给钱";
+var TRADITIONAL = "這們個說時為對發會來過還進沒現開關見問題間學長東車門馬書區應經邊結數據軟網絡視頻認設讀請樣傳讓給錢";
+var ADJ = "(?:高效|便捷|安全|专业|可靠|贴心|简单|易用|强大|智能|稳定|灵活|快速|舒适|极致|优质|全面|精准|实用|美观)";
 var zh = {
   code: "zh",
   name: "中文",
@@ -1879,8 +7276,690 @@ var zh = {
     stopwords: ["的", "了", "是", "在", "和", "有", "就", "不", "都", "这", "也", "你", "我们", "他们", "一个"],
     hints: /[的了是在和]/u
   },
-  rules: [],
-  checks: {}
+  rules: [
+    {
+      id: "zh.phrases.era-opener",
+      category: "phrases",
+      weight: 3,
+      message: "时代式开头“{match}”只交代人人都知道的背景；直接从具体事实或问题写起。",
+      patterns: [
+        cjk([
+          "在当今…时代",
+          "在当今…社会",
+          "在这个…的时代",
+          "当今社会",
+          "随着…的不断发展",
+          "随着…的快速发展",
+          "随着…的飞速发展",
+          "随着…的日益普及",
+          "随着…日新月异",
+          "在…飞速发展的今天",
+          "在…日益发展的今天"
+        ])
+      ]
+    },
+    {
+      id: "zh.phrases.background-frame",
+      category: "phrases",
+      weight: 1,
+      minCount: 2,
+      message: "“{match}”这类背景框架用多了显得空泛；背景真有用，就用一个事实交代。",
+      patterns: [cjk(["在…的大背景下", "在…的背景下", "近年来，随着", "近年来随着"])]
+    },
+    {
+      id: "zh.phrases.attention-marker",
+      category: "phrases",
+      weight: 3,
+      message: "“{match}”只是在提醒“下面很重要”，没有信息量；删掉，直接说那句话。",
+      patterns: [cjk(["值得注意的是", "需要指出的是", "值得一提的是", "需要强调的是", "值得关注的是", "不难发现", "需要注意的是"])]
+    },
+    {
+      id: "zh.phrases.certainty-booster",
+      category: "phrases",
+      weight: 2,
+      message: "“{match}”用语气代替论证；删掉加强词，让依据自己说话。",
+      patterns: [cjk(["毋庸置疑", "不可否认", "显而易见", "毫无疑问", "众所周知", "不言而喻"])]
+    },
+    {
+      id: "zh.phrases.wrap-up",
+      category: "phrases",
+      weight: 2,
+      message: "总结式收尾“{match}”往往只是把前文再说一遍；短文直接删，长文写新的结论或下一步。",
+      patterns: [cjk(["总而言之", "综上所述", "总的来说", "归根结底", "一言以蔽之", "总结一下"])]
+    },
+    {
+      id: "zh.phrases.crucial-role",
+      category: "phrases",
+      weight: 3,
+      message: "“{match}”说了重要却没说做了什么；写出它具体起什么作用、影响多大。",
+      patterns: [
+        /扮演(?:着|了)?[^。！？\n]{0,12}?(?:重要|关键|核心|至关重要|不可或缺|举足轻重)[^。！？\n]{0,4}?角色/u,
+        /发挥(?:着|了)?[^。！？\n]{0,8}?(?:重要|关键|不可替代|核心|巨大|积极)的?作用/u,
+        cjk(["起到了至关重要的作用", "举足轻重的地位", "不可或缺的一部分", "具有重要意义", "具有深远意义"])
+      ]
+    },
+    {
+      id: "zh.phrases.buzz-verbs",
+      category: "phrases",
+      weight: 2,
+      minCount: 2,
+      message: "黑话动词“{match}”听着响，动作却看不清；换成具体动作，比如做、建、帮……做到。",
+      patterns: [cjk(["赋能", "助力", "深耕", "打造", "沉淀"])]
+    },
+    {
+      id: "zh.phrases.buzz-nouns",
+      category: "phrases",
+      weight: 2,
+      minCount: 2,
+      message: "黑话名词“{match}”把具体的事抽象掉了；说回原意，比如切入点、做完、细到哪一步。",
+      patterns: [cjk(["抓手", "闭环", "赛道", "底层逻辑", "颗粒度", "护城河", "方法论", "组合拳", "顶层设计"])]
+    },
+    {
+      id: "zh.phrases.all-dimensions",
+      category: "phrases",
+      weight: 2,
+      message: "“{match}”修饰什么都行，等于什么也没说；列出实际涉及的方面，列不出就删。",
+      patterns: [cjk(["全方位", "多维度", "全链路", "深层次", "多层次", "全流程"])]
+    },
+    {
+      id: "zh.phrases.lets-together",
+      category: "phrases",
+      weight: 2,
+      message: "“{match}”像主持人串场；删掉，直接进入下一部分。",
+      patterns: [cjk(["让我们一起", "一起来看看", "让我们来看看", "接下来让我们", "下面我们就来", "让我们共同", "一起来探索"])]
+    },
+    {
+      id: "zh.phrases.chatbot-closer",
+      category: "phrases",
+      weight: 3,
+      message: "“{match}”是对话窗口的客套，搬进文章就露馅；删掉，或写明具体的联系方式和时间。",
+      patterns: [
+        cjk([
+          "希望对你有所帮助",
+          "希望对您有所帮助",
+          "希望对你有帮助",
+          "希望对您有帮助",
+          "希望以上内容",
+          "如有任何问题",
+          "如果你还有其他问题",
+          "如果您还有其他问题",
+          "欢迎随时",
+          "随时告诉我"
+        ])
+      ]
+    },
+    {
+      id: "zh.phrases.chatbot-opener",
+      category: "phrases",
+      weight: 3,
+      message: "“{match}”是模型回答提问的开场白；整句删掉，从正文第一句开始。",
+      patterns: [
+        cjk(["好的，以下是", "当然可以！", "这是一个很好的问题", "这是一个非常好的问题", "以下是为您", "以下是为你", "以下是我为你"]),
+        /作为一(?:个|款)\s?AI|作为\s?AI\s?语言模型/u
+      ]
+    },
+    {
+      id: "zh.phrases.inflated-milestone",
+      category: "phrases",
+      weight: 2,
+      message: "“{match}”把普通进展写成了历史事件；写事实本身，让读者判断分量。",
+      patterns: [cjk(["意义深远", "令人瞩目", "新篇章", "迈上新台阶", "注入新动能", "注入新的活力", "里程碑式", "迈向新高度"])]
+    },
+    {
+      id: "zh.phrases.stacked-intensifier",
+      category: "phrases",
+      weight: 2,
+      message: "程度词叠加“{match}”，什么都不突出；留最准的一个，或用数字说明程度。",
+      patterns: [cjk(["非常至关重要", "十分至关重要", "极其至关重要", "非常非常", "真正意义上", "无比重要"])]
+    },
+    {
+      id: "zh.phrases.future-closer",
+      category: "phrases",
+      weight: 2,
+      message: "展望式结尾“{match}”放在哪篇文章末尾都成立；停在最后一个有信息的句子上。",
+      patterns: [cjk(["未来可期", "让我们拭目以待", "相信在不久的将来", "必将迎来", "更加美好的明天", "必将成为"])]
+    },
+    {
+      id: "zh.phrases.connectors",
+      category: "phrases",
+      weight: 1,
+      minCount: 3,
+      message: "过渡词“{match}”一再出现，像把清单缝成文章；关系清楚时直接删。",
+      patterns: [cjk(["此外", "与此同时", "另一方面", "不仅如此", "更重要的是", "除此之外"])]
+    },
+    {
+      id: "zh.structures.not-x-but-y",
+      category: "structures",
+      weight: 2,
+      minCount: 2,
+      message: "“不是……而是……”式的假对比反复出现；直接说后半句，只在纠正真实误解时保留。",
+      patterns: [cjk(["不是…而是", "不在于…而在于", "与其说是…不如说是"])]
+    },
+    {
+      id: "zh.structures.not-only-more",
+      category: "structures",
+      weight: 3,
+      message: "“不仅……更是……”的递进拔高冲淡了前面的事实；拆成平实的句子，空洞的后半句删掉。",
+      patterns: [cjk(["不仅仅是…更是", "不仅是…更是", "不只是…更是", "不仅…更是", "不仅仅是…而是"])]
+    },
+    {
+      id: "zh.structures.first-second-last",
+      category: "structures",
+      weight: 2,
+      message: "“首先……其次……最后”的骨架套在并列内容上；真有步骤用编号列表，否则直接说。",
+      patterns: [/首先[，,][\s\S]{0,200}?其次[，,][\s\S]{0,200}?(?:最后|再次)[，,]/u]
+    },
+    {
+      id: "zh.structures.jinxing",
+      category: "structures",
+      weight: 2,
+      minCount: 2,
+      per100: 1,
+      message: "“{match}”把动词拆成“进行”加名词，句子变虚；还原成动词本身，比如“分析”“处理数据”。",
+      patterns: [
+        /进行(?:了|着)?[^，。！？\n]{0,6}?(?:分析|讨论|研究|处理|优化|评估|调查|调整|测试|沟通|核实|验证|操作|改进|管理|升级|整理|汇报|审核|检查|部署|配置|监控|探讨|总结|更新|培训|修改)/u,
+        /对[^。！？，\n]{1,20}?进行/u
+      ]
+    },
+    {
+      id: "zh.structures.empty-verbs",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "虚动词撑名词“{match}”说得更绕；改成直接的动词，比如“提高效率”“支持”。",
+      patterns: [
+        cjk(["做出贡献", "作出贡献", "给予支持", "加以改进", "加以解决", "予以解决", "予以支持"]),
+        /实现(?:了)?[^。，！？\n]{1,12}?的(?:提升|增长|突破|优化|飞跃)/u
+      ]
+    },
+    {
+      id: "zh.structures.passive-bei",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      per100: 0.8,
+      message: "中性或积极的事用“被”字句（“{match}”）是英语被动的直译；改成主动句或意念被动。",
+      patterns: [
+        /被(?:广泛|大量|普遍|很多|许多|众多|用户|人们|大家|业界)?(?:所)?(?:喜爱|称为|视为|评为|应用|使用|用于|安排|设计|推荐|采用|接受|欢迎|誉为|看作|定义|加密|存储|部署)/u
+      ]
+    },
+    {
+      id: "zh.structures.yige-calque",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "“{match}”里的“一个”是英语冠词的硬译；删掉，或换成更直接的说法。",
+      patterns: [
+        /(?:提供|打造|拥有|带来|创造|营造)(?:了)?一个(?:更加?|全新的?|良好的?|非常|极致的?|优质的?|完美的?)/u,
+        cjk(["做出一个决定", "作出一个决定", "是一个很好的", "是一个非常好的"])
+      ]
+    },
+    {
+      id: "zh.structures.dang-shihou",
+      category: "structures",
+      weight: 1,
+      minCount: 2,
+      message: "“当……的时候”照搬英语 when 从句；去掉“当”和“的时候”，或换成“……后”。",
+      patterns: [/当[^。！？，\n]{1,20}?的时候/u]
+    },
+    {
+      id: "zh.structures.zuowei-yige",
+      category: "structures",
+      weight: 1,
+      message: "“{match}”开头是 as a… 的直译，像自我介绍；身份和观点无关就删，有关就自然带出。",
+      patterns: [cjk(["作为一个", "作为一名"], { start: true })]
+    },
+    {
+      id: "zh.structures.de-stack",
+      category: "structures",
+      weight: 2,
+      message: "一句里“的”字层层堆叠，读者得倒着拆；删掉可省的“的”，或拆成短句。",
+      patterns: [/(?:[^的，。！？；：、\s]{1,8}的){4}/u]
+    },
+    {
+      id: "zh.structures.stock-idioms",
+      category: "structures",
+      weight: 1,
+      minCount: 3,
+      message: "四字格成语“{match}”成串出现，节奏像口号；留最贴切的一个，其余换成具体描述。",
+      patterns: [
+        cjk([
+          "精益求精",
+          "追求卓越",
+          "砥砺前行",
+          "匠心独运",
+          "别具一格",
+          "日新月异",
+          "突飞猛进",
+          "化繁为简",
+          "事半功倍",
+          "与时俱进",
+          "独树一帜",
+          "锐意进取",
+          "蓬勃发展",
+          "应运而生",
+          "层出不穷",
+          "息息相关",
+          "行之有效",
+          "脱颖而出",
+          "一应俱全",
+          "淋漓尽致",
+          "无缝衔接",
+          "无缝对接"
+        ])
+      ]
+    },
+    {
+      id: "zh.structures.parallelism",
+      category: "structures",
+      weight: 2,
+      message: "三个同样开头的分句连用（“{match}”）是演讲腔排比；拆开，留下有信息的部分。",
+      patterns: [
+        new RegExp(`(${HAN3}{2})[^，。！？；\\n]{1,15}?[，、；]\\1[^，。！？；\\n]{1,15}?[，、；]\\1`, "u"),
+        new RegExp(`([有用更以])${HAN3}{1,3}[、，]\\1${HAN3}{1,3}[、，]\\1${HAN3}{1,3}`, "u")
+      ]
+    },
+    {
+      id: "zh.structures.rhetorical-qa",
+      category: "structures",
+      weight: 2,
+      message: "设问自答（“{match}”）只是在拖延；把答案直接写成陈述句。",
+      patterns: [/[？?]\s*(?:答案|原因)(?:其实)?(?:很简单|就是|是)/u, cjk(["那么，问题来了", "这意味着什么？", "为什么会这样？"])]
+    },
+    {
+      id: "zh.structures.adjective-triad",
+      category: "structures",
+      weight: 1,
+      message: "形容词三连“{match}”像产品手册模板，读者一个也记不住；留下能证明的那个，配上事实。",
+      patterns: [new RegExp(`${ADJ}、${ADJ}(?:、|和|与)${ADJ}`, "u")]
+    },
+    {
+      id: "zh.rhythm.paragraph-moral",
+      category: "rhythm",
+      weight: 2,
+      message: "段末升华“{match}”让每段都落到一个道理上；删掉，让段落停在最后一个事实上。",
+      patterns: [cjk(["这也提醒我们", "这正是…的意义所在", "由此可见", "这充分说明", "这无疑为", "这也充分说明", "这也说明了"])]
+    },
+    {
+      id: "zh.rhythm.three-points",
+      category: "rhythm",
+      weight: 1,
+      minCount: 2,
+      message: "处处凑三点（“{match}”）；有几点写几点，空的那一点删掉。",
+      patterns: [cjk(["三个好处", "三个方面", "三大优势", "三点建议", "三个原因", "以下三点", "三大理由", "三件事"])]
+    },
+    {
+      id: "zh.punctuation.halfwidth",
+      category: "punctuation",
+      weight: 2,
+      message: "中文句子里用了半角标点“{match}”；中文语境一律用全角，，：；？！。",
+      patterns: [
+        new RegExp(`(?<=${HAN3})[,;:!?](?=\\s?${HAN3})`, "u"),
+        new RegExp(`(?<=${HAN3})\\.(?=\\s|$)`, "u")
+      ]
+    },
+    {
+      id: "zh.punctuation.halfwidth-parens",
+      category: "punctuation",
+      weight: 2,
+      message: "中文内容用了半角括号“{match}”；改成全角（）。",
+      patterns: [new RegExp(`\\((?=[^()\\n]{0,40}${HAN3})[^()\\n]{1,40}\\)`, "u")]
+    },
+    {
+      id: "zh.punctuation.ellipsis",
+      category: "punctuation",
+      weight: 2,
+      message: "省略号写成了“{match}”；中文省略号是两个三连点“……”，后面一般不加句号。",
+      patterns: [
+        new RegExp(`(?<=${HAN3}|[、，])\\.{3,}`, "u"),
+        /。{2,}/u,
+        /…{3,}/u,
+        new RegExp(`(?<=${HAN3})…(?!…)`, "u"),
+        /……。/u
+      ]
+    },
+    {
+      id: "zh.punctuation.space-before-fullwidth",
+      category: "punctuation",
+      weight: 2,
+      message: "全角标点前多了空格；全角标点已占一个字宽，两侧不加空格。",
+      patterns: [new RegExp(`(?<=[${HAN3}A-Za-z0-9]) [，。：；？！、]`, "u")]
+    },
+    {
+      kind: "mix",
+      id: "zh.punctuation.latin-spacing",
+      category: "punctuation",
+      weight: 1,
+      message: "中英文、数字之间的空格时有时无（这里{side}，全文多为{other}）；选一种规则全文统一。",
+      sides: [
+        { label: "加空格", patterns: [new RegExp(`${HAN3} [A-Za-z0-9]|[A-Za-z0-9%] ${HAN3}`, "u")] },
+        { label: "不加空格", patterns: [new RegExp(`${HAN3}[A-Za-z0-9]|[A-Za-z0-9%]${HAN3}`, "u")] }
+      ]
+    },
+    {
+      id: "zh.punctuation.serial-comma",
+      category: "punctuation",
+      weight: 2,
+      message: "“{match}”是英文 Oxford comma 的习惯；最后两项用“和”连接时，前面不加顿号。",
+      patterns: [/、\s?(?:和|与|及|以及)(?=\s?[\p{Script=Han}A-Za-z])/u]
+    },
+    {
+      id: "zh.punctuation.colon-reveal",
+      category: "punctuation",
+      weight: 1,
+      minCount: 2,
+      message: "“{match}”用冒号制造悬念；大多可以连成一句，冒号留给列举和引语。",
+      patterns: [cjk(["原因很简单：", "答案很简单：", "结果是：", "答案就是：", "秘诀就是：", "关键在于：", "我的建议：", "道理很简单："])]
+    },
+    {
+      id: "zh.punctuation.book-title-misuse",
+      category: "punctuation",
+      weight: 1,
+      message: "书名号用在了产品或活动名上（“{match}”）；书名号只给作品、报刊和法规，其余直接写。",
+      patterns: [/《[^《》\n]{0,20}?(?:解决方案|训练营|大促|峰会|活动|大会|平台|服务|系统)》/u]
+    },
+    {
+      kind: "mix",
+      id: "zh.register.ni-nin",
+      category: "register",
+      weight: 2,
+      message: "称呼混用：这里用“{side}”，全文其余多用“{other}”；按场合定一个，全文统一。",
+      sides: [
+        { label: "您", patterns: [/您/u] },
+        { label: "你", patterns: [/你(?!们)/u] }
+      ]
+    },
+    {
+      id: "zh.register.xiaohongshu",
+      category: "register",
+      weight: 3,
+      message: "小红书腔“{match}”堆得太密；正式文本全删，社交帖子最多留作者本人常用的一个。",
+      patterns: [cjk(["家人们", "宝子们", "宝子", "绝绝子", "yyds", "YYDS", "谁懂啊", "狠狠爱住", "集美们", "谁用谁知道", "冲鸭", "爱了爱了"])]
+    },
+    {
+      id: "zh.register.officialese",
+      category: "register",
+      weight: 1,
+      minCount: 2,
+      message: "汇报腔“{match}”放在文章和邮件里显得空；写出做了什么、做到哪一步。",
+      patterns: [cjk(["高度重视", "稳步推进", "扎实开展", "取得了阶段性成果", "进一步加强", "持续深化", "全面推进", "积极推动", "有序推进"])]
+    },
+    {
+      id: "zh.register.hype",
+      category: "register",
+      weight: 2,
+      message: "最高级“{match}”用多了读者就不信；换成可以核实的事实。",
+      patterns: [cjk(["颠覆性", "革命性", "史无前例", "天花板级", "遥遥领先", "前所未有", "划时代", "极致体验"])]
+    },
+    {
+      id: "zh.register.servile",
+      category: "register",
+      weight: 2,
+      minCount: 2,
+      message: "感谢和道歉层层叠加（“{match}”），反而像模板；各留一句，直接说处理结果。",
+      patterns: [
+        cjk([
+          "您的满意是我们最大的动力",
+          "深表歉意",
+          "竭诚为您服务",
+          "感谢您的耐心等待",
+          "非常感谢您的耐心",
+          "感谢您的宝贵意见",
+          "给您带来的不便",
+          "敬请谅解",
+          "诚挚的歉意"
+        ])
+      ]
+    },
+    {
+      id: "zh.register.hedge-stack",
+      category: "register",
+      weight: 2,
+      message: "模糊限定层层叠加（“{match}”），看不出作者怎么判断；只留一个最准确的限定词。",
+      patterns: [
+        /(?:在一定程度上|某种程度上|或许|也许|可能|通常来说|一般来说|相对而言)[^。！？；\n]{0,6}?(?:在一定程度上|某种程度上|或许|也许|可能会?有所|有所|一般情况下|相对)/u
+      ]
+    },
+    {
+      id: "zh.register.preachy",
+      category: "register",
+      weight: 2,
+      message: "说教句“{match}”替读者下结论；删掉，或用第一人称说明是自己的看法。",
+      patterns: [cjk(["我们每个人都应该", "这提醒我们", "请记住，", "让我们共同努力", "每个人都应该", "我们都应该"])]
+    },
+    {
+      id: "zh.quotes.straight",
+      category: "quotes",
+      weight: 3,
+      message: "中文里用了英文直引号 {match}；简体稿用“”，繁体稿用「」。",
+      patterns: [new RegExp(`"(?=[^"\\n]{0,60}${HAN3})[^"\\n]{1,60}"`, "u"), new RegExp(`(?<=${HAN3})"[^"\\n]{1,60}"`, "u")]
+    },
+    {
+      kind: "mix",
+      id: "zh.quotes.curly-vs-corner",
+      category: "quotes",
+      weight: 2,
+      message: "引号体系混用：这里用了{side}，本文应统一为{other}。",
+      sides: [
+        { label: "“”", variants: ["zh-CN", "zh-SG"], patterns: [/“[^”\n]{1,200}”/u] },
+        { label: "「」", variants: ["zh-TW", "zh-HK", "zh-MO"], patterns: [/「[^」\n]{1,200}」/u] }
+      ]
+    },
+    {
+      id: "zh.quotes.nested",
+      category: "quotes",
+      weight: 1,
+      message: "引号嵌套用错（“{match}”）；内层换成‘’或『』。",
+      patterns: [/“[^”\n]{0,60}“|「[^」\n]{0,60}「/u]
+    },
+    {
+      id: "zh.quotes.emphasis",
+      category: "quotes",
+      weight: 1,
+      minCount: 2,
+      message: "引号连串用来强调普通词语（“{match}”），容易读出反讽；删掉引号，确需特指时只引一次。",
+      patterns: [/“[^”\n]{2,6}”“[^”\n]{2,6}”|「[^」\n]{2,6}」「[^」\n]{2,6}」/u]
+    },
+    {
+      id: "zh.quotes.period-outside",
+      category: "quotes",
+      weight: 1,
+      message: "冒号后的完整引语把句末标点放在了引号外（“{match}”）；完整引语的标点放在引号内。",
+      patterns: [/：[“「][^”」\n]{2,80}?[^。！？…”」][”」][。！？]/u]
+    },
+    {
+      kind: "mix",
+      id: "zh.variants.script-mix",
+      category: "variants",
+      weight: 3,
+      message: "简繁混用：这里是{side}，本文应统一为{other}；按变体全文转换并逐字检查。",
+      sides: [
+        { label: "简体字", variants: ["zh-CN", "zh-SG"], patterns: [new RegExp(`[${SIMPLIFIED}]+`, "u")] },
+        { label: "繁体字", variants: ["zh-TW", "zh-HK", "zh-MO"], patterns: [new RegExp(`[${TRADITIONAL}]+`, "u")] }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "zh.variants.cn-tw-vocabulary",
+      category: "variants",
+      weight: 2,
+      exceptVariants: ["zh-HK", "zh-MO"],
+      message: "两岸用语混杂：“{match}”是{side}说法，本文应统一为{other}用语。",
+      sides: [
+        {
+          label: "大陆",
+          variants: ["zh-CN", "zh-SG"],
+          patterns: [
+            cjk([
+              "软件",
+              "軟件",
+              "视频",
+              "視頻",
+              "信息",
+              "网络",
+              "網絡",
+              "质量",
+              "質量",
+              "默认",
+              "默認",
+              "鼠标",
+              "鼠標",
+              "打印",
+              "服务器",
+              "服務器",
+              "内存",
+              "內存",
+              "硬盘",
+              "硬盤",
+              "数据库",
+              "數據庫",
+              "U盘",
+              "短信",
+              "出租车",
+              "出租車",
+              "博客"
+            ])
+          ]
+        },
+        {
+          label: "台湾",
+          variants: ["zh-TW"],
+          patterns: [
+            cjk([
+              "軟體",
+              "软体",
+              "資訊",
+              "網路",
+              "网路",
+              "品質",
+              "預設",
+              "预设",
+              "滑鼠",
+              "列印",
+              "伺服器",
+              "记忆体",
+              "記憶體",
+              "硬碟",
+              "随身碟",
+              "隨身碟",
+              "资料库",
+              "資料庫",
+              "簡訊",
+              "计程车",
+              "計程車",
+              "部落格",
+              "專案",
+              "专案"
+            ])
+          ]
+        }
+      ]
+    },
+    {
+      id: "zh.variants.conversion-errors",
+      category: "variants",
+      weight: 3,
+      message: "“{match}”是简转繁一对多时选错了字；按词义确认繁体字形。",
+      patterns: [
+        cjk([
+          "頭發",
+          "理發",
+          "發型",
+          "白發",
+          "皇後",
+          "幹淨",
+          "乾部",
+          "乾活",
+          "麵對",
+          "麵向",
+          "麵臨",
+          "聯係",
+          "係統",
+          "鍾表",
+          "隻有",
+          "隻是",
+          "製定",
+          "復雜",
+          "曆史",
+          "鬆樹"
+        ])
+      ]
+    },
+    {
+      kind: "mix",
+      id: "zh.variants.tw-hk-glyphs",
+      category: "variants",
+      weight: 1,
+      message: "港台字形混用：“{match}”是{side}字形，本文应统一为{other}字形。",
+      sides: [
+        { label: "台湾", variants: ["zh-TW"], patterns: [/[裡衛]/u] },
+        { label: "香港", variants: ["zh-HK", "zh-MO"], patterns: [/[裏衞綫]/u] }
+      ]
+    },
+    {
+      id: "zh.variants.cantonese-in-formal",
+      category: "variants",
+      weight: 1,
+      minCount: 2,
+      message: "书面稿里夹了粤语字“{match}”；正式文本用标准书面语，粤语字只留在引语和口语帖子里。",
+      patterns: [cjk(["嘅", "咗", "冇", "啲", "嚟", "唔該", "唔好", "唔係"])]
+    },
+    {
+      id: "zh.formatting.summary-heading",
+      category: "formatting",
+      weight: 2,
+      message: "文末“总结”类小标题把前文再列一遍；短文删掉，长文只写新的判断或下一步。",
+      patterns: [/^[ \t]*#{1,6}[ \t]*(?:总结|小结|写在最后|要点回顾|一句话总结|结语|總結|寫在最後|結語)[ \t]*$/u]
+    },
+    {
+      id: "zh.formatting.heading-end-punct",
+      category: "formatting",
+      weight: 2,
+      message: "中文标题末尾加了句号或感叹号；标题一般不带句末标点。",
+      patterns: [new RegExp(`^[ \\t]*#{1,6}[ \\t](?=[^\\n]{0,80}${HAN3})[^\\n]{0,80}?[。！!][ \\t]*$`, "u")]
+    },
+    {
+      id: "zh.formatting.colon-subtitle-heading",
+      category: "formatting",
+      weight: 2,
+      message: "“主标题：宏大副标题”是模型取标题的套路；标题直接说内容。",
+      patterns: [
+        /^[ \t]*#{1,6}[ \t][^\n：:]{2,20}[：:][^\n]{0,30}?(?:时代|革命|重塑|之道|全解析|新范式|新篇章|新纪元|新未来|新引擎)/u
+      ]
+    }
+  ],
+  checks: {
+    rhythm: { message: "连续 {count} 句长度相近（约 {min}–{max} 词）；长短句交替着写。" },
+    paragraphs: { message: "连续 {count} 段长短几乎一样；篇幅应跟着内容的轻重走。" },
+    openers: { message: "连续 {count} 句都以“{word}”开头；换个开头，从关键信息写起。" },
+    transitions: {
+      message: "这一段 {total} 句里有 {count} 句以连接词开头（{list}）；只留逻辑真正需要的。",
+      words: cjk([
+        "此外",
+        "与此同时",
+        "同时",
+        "另外",
+        "然而",
+        "因此",
+        "首先",
+        "其次",
+        "最后",
+        "总之",
+        "综上所述",
+        "值得注意的是",
+        "不仅如此",
+        "更重要的是",
+        "除此之外",
+        "总的来说",
+        "另一方面"
+      ])
+    },
+    dashes: { message: "{count} 个破折号，约 {units} 词的篇幅；多数改成逗号、冒号或括号。", pattern: /——|(?<![—])—(?![—])/u, per100: 1 },
+    exclamations: { message: "{count} 个感叹号，约 {units} 词的篇幅；默认用句号，最多留一个。", pattern: /[!！]+/u },
+    bold: { message: "加粗用了 {count} 次，约 {units} 词的篇幅；只给读者扫读时不能错过的信息加粗。" },
+    boldLead: { message: "连续 {count} 个列表项都以加粗标签开头；改成普通句子往往更好读。" },
+    emoji: { message: "emoji 当列表符号或装饰；正式文本改用文字或普通列表。" }
+  }
 };
 var zh_default = zh;
 

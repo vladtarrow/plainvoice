@@ -63,7 +63,7 @@ Se você der ao agente uma amostra da sua escrita, as skills pedem que ele repro
 ### O verificador
 
 1. Lê o arquivo e deixa em branco tudo o que não é prosa (código, front matter, URLs, HTML), sem alterar a numeração das linhas.
-2. Aplica as regras de padrões do idioma (frases feitas, decalques, hábitos de pontuação) e as regras de mistura, que detectam duas convenções no mesmo texto: grafia americana e britânica, *tú* e *usted*, « » e " ", caracteres simplificados e tradicionais.
+2. Aplica as regras de padrões do idioma (frases feitas, decalques, hábitos de pontuação) e as regras de mistura, que detectam duas convenções no mesmo texto: grafia americana e britânica, `tú` e `usted`, `« »` e `" "`, caracteres simplificados e tradicionais.
 3. Faz verificações no documento inteiro: frases de tamanho quase igual no mesmo parágrafo, inícios de frase repetidos, encadeamento de conectivos, excesso de travessões ou de pontos de exclamação, negrito salpicado pelo texto, emojis como marcadores de lista e o Title Case do inglês em títulos, nos idiomas que não têm esse costume.
 4. Calcula a nota: `100 × e^(−d/8)`, em que `d` é o número ponderado de ocorrências a cada 100 palavras. Cada regra conta no máximo três vezes; em textos longos, esse limite sobe. Nota 100 significa que nada foi encontrado; abaixo de 40, o texto parece escrito por máquina.
 

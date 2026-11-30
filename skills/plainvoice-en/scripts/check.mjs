@@ -16,13 +16,16 @@ var SETEXT_DASH = /^ {0,3}-+[ \t]*$/;
 var LIST = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 var QUOTE = /^[ \t]*>/;
 var TABLE_SEP = /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/;
-function blank(a, start, end) {
-  for (let i = Math.max(0, start);i < end && i < a.length; i++)
-    if (a[i] !== `
+var PLACEHOLDER = "·";
+function blank(a, start, end, fill = " ") {
+  for (let i = Math.max(0, start);i < end && i < a.length; i++) {
+    if (a[i] === `
 `)
-      a[i] = " ";
+      continue;
+    a[i] = a[i] === " " || a[i] === "\t" ? " " : fill;
+  }
 }
-function blankRegex(a, text, re, group = 0) {
+function blankRegex(a, text, re, group = 0, fill = " ") {
   re.lastIndex = 0;
   let m;
   while (m = re.exec(text)) {
@@ -36,7 +39,7 @@ function blankRegex(a, text, re, group = 0) {
       start = m.index + m[0].indexOf(m[group]);
       len = m[group].length;
     }
-    blank(a, start, start + len);
+    blank(a, start, start + len, fill);
   }
 }
 function parse(input) {
@@ -125,7 +128,7 @@ function parse(input) {
   }
   {
     let text = a.join("");
-    blankRegex(a, text, /(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?[^`]\1(?!`)/g);
+    blankRegex(a, text, /(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?[^`]\1(?!`)/g, 0, PLACEHOLDER);
     text = a.join("");
     blankRegex(a, text, /<[a-z][a-z0-9+.-]*:[^\s<>]*>/gi);
     blankRegex(a, text, /(?<=\])\((?:[^()\s]|\([^()\s]*\))*(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)/g);
@@ -134,6 +137,7 @@ function parse(input) {
     blankRegex(a, text, /\bwww\.[^\s<>()\]]*[^\s<>()\].,;:!?'"»”’]/gi);
     blankRegex(a, text, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu);
     blankRegex(a, text, /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/g);
+    blankRegex(a, text, /!(?=\[[^\]\n]*\]\()/g);
   }
   const masked = a.join("");
   const mlines = masked.split(`
@@ -171,7 +175,7 @@ function parse(input) {
       kinds[i2] = "prose";
   }
   const p = masked.split("");
-  blankRegex(p, masked, /(?<![\p{L}\p{N}*_])(\*{1,3}|_{1,3})(?=[^\s*_])|(?<=[^\s*_])(\*{1,3}|_{1,3})(?![\p{L}\p{N}])/gu);
+  blankRegex(p, masked, /(?<![\p{L}\p{N}*_])_{1,3}(?=[^\s*_])|(?<=[^\s*_])_{1,3}(?![\p{L}\p{N}])|(?<![*\\])\*{1,3}(?=[^\s*])|(?<=[^\s*])\*{1,3}(?!\*)/gu);
   blankRegex(p, masked, /~~/g);
   blankRegex(p, masked, /^[ \t]*(?:>[ \t]?)+/gm);
   const blocks = [];
@@ -296,7 +300,7 @@ function words(list, opts = {}) {
   const phrases = (Array.isArray(list) ? list : [list]).map(phraseSource);
   phrases.sort((a, b) => b.length - a.length);
   const body = `(?:${phrases.join("|")})`;
-  const src = (opts.start ? `(?=${OPENING}${body})${START}` : B) + body + E;
+  const src = (opts.start ? `(?=${OPENING}${body})${START}` : B) + body + `(?:(?<=['’])|${E})`;
   return new RegExp(src, opts.case ? "u" : "iu");
 }
 var HAN2 = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
@@ -1435,6 +1439,55 @@ var en = {
       patterns: [words(["when it comes to"])]
     },
     {
+      id: "en.phrases.ease-promise",
+      category: "phrases",
+      weight: 2,
+      message: "Promise that the task is easy. Describe the steps and let the reader judge.",
+      patterns: [words(["it's that simple", "it's that easy", "in just a few clicks", "with just a few clicks", "in a few simple steps", "hassle-free", "effortless", "effortlessly", "simply run", "simply click", "simply connect"])]
+    },
+    {
+      id: "en.phrases.scholarly-filler",
+      category: "phrases",
+      weight: 2,
+      message: "Academic-sounding filler. Say what the study or argument found.",
+      patterns: [words(["sheds light on", "shed light on", "shedding light on", "multifaceted", "a nuanced understanding", "the intricate interplay", "the interplay between", "a comprehensive overview", "a comprehensive study", "this comprehensive"])]
+    },
+    {
+      id: "en.phrases.unsourced-authority",
+      category: "phrases",
+      weight: 2,
+      message: "Authority with no source. Name the study or expert, or keep the claim as your own.",
+      patterns: [words(["experts agree", "experts say", "studies show", "studies have shown", "research shows", "research has shown", "it is widely recognized", "it is widely recognised", "it is widely accepted", "many experts believe", "according to experts", "according to industry leaders"])]
+    },
+    {
+      id: "en.phrases.uplift-closer",
+      category: "phrases",
+      weight: 2,
+      message: "Vague optimism tacked on at the end. Stop at the last fact or the next real event.",
+      patterns: [words(["only time will tell", "paving the way for", "paves the way for", "exciting times lie ahead", "exciting times ahead", "the sky's the limit", "a brighter future", "the future looks bright"])]
+    },
+    {
+      id: "en.phrases.email-padding",
+      category: "phrases",
+      weight: 2,
+      message: "Stock email padding. Open with the reason for writing.",
+      patterns: [words(["i wanted to take a moment to", "i wanted to reach out", "i'm reaching out to", "i am reaching out to", "after careful consideration", "i've gone ahead and", "i have gone ahead and", "thank you for your continued support", "thank you for your patience and understanding", "thank you for your continued hard work"])]
+    },
+    {
+      id: "en.phrases.placeholder",
+      category: "phrases",
+      weight: 3,
+      message: "Unfilled template placeholder. Fill it in with a real value or point it out.",
+      patterns: [/\[(?:Your|Insert|Recipient|Company|Client|Manager)['’ ]?[^\]\n]{0,30}\]/iu]
+    },
+    {
+      id: "en.phrases.list-signposts",
+      category: "phrases",
+      weight: 2,
+      message: "Ranking signpost with no reason behind it. Start the point with its content.",
+      patterns: [words(["first and foremost", "last but not least", "another important factor to consider", "another key factor to consider", "one key aspect to consider", "another key aspect"])]
+    },
+    {
       id: "en.structures.not-x-but-y",
       category: "structures",
       weight: 3,
@@ -1547,6 +1600,34 @@ var en = {
       patterns: [/(?<![\p{L}\p{N}-])\p{L}[\p{Ll}'’-]{2,},\s+\p{Ll}[\p{Ll}'’-]{2,},?\s+(?:and|or)\s+\p{Ll}[\p{Ll}'’-]{2,}(?![\p{L}\p{N}])/u]
     },
     {
+      id: "en.structures.denial-pair",
+      category: "structures",
+      weight: 2,
+      message: "Two-sentence denial (“It’s not X. It’s Y.”). Make the positive claim.",
+      patterns: [atStart(`(?:It|This|That)(?:['’]s\\s+not|\\s+is\\s+not|\\s+isn['’]t)\\s+[^.!?\\n]{1,50}?[.!]\\s+(?:It|This|That)(?:['’]s|\\s+is)\\s`)]
+    },
+    {
+      id: "en.rhythm.paragraph-moral",
+      category: "rhythm",
+      weight: 2,
+      message: "Lesson tacked onto the paragraph. End on the last fact or detail.",
+      patterns: [words(["it's a reminder that", "it is a reminder that", "this is a reminder that", "and that's what makes", "and that is what makes", "in the end, it's all about", "at its core, it's about", "at the end of the day, it's about"])]
+    },
+    {
+      id: "en.punctuation.colon-reveal",
+      category: "punctuation",
+      weight: 2,
+      message: "Colon reveal (“The secret: consistency.”). Write a full sentence with a verb.",
+      patterns: [atStart(`(?:The|Our|My|One)\\s+(?:secret|verdict|catch|lesson|takeaway|twist|reason|formula|trick|difference)\\s*:\\s*[\\p{L}-]+(?:\\s+[\\p{L}-]+){0,3}[.!](?=\\s|$)`)]
+    },
+    {
+      id: "en.punctuation.parenthetical-teaser",
+      category: "punctuation",
+      weight: 2,
+      message: "Chatty parenthetical teaser. Cut it or make it a real clause.",
+      patterns: [words(["(and why it matters)", "(and why it matters!)", "(and how to fix it)", "(and how to fix them)", "(and why you should care)", "(and what to do about it)", "(yes, really)", "(spoiler alert:"])]
+    },
+    {
       id: "en.punctuation.ellipsis-suspense",
       category: "punctuation",
       weight: 1,
@@ -1592,6 +1673,27 @@ var en = {
       patterns: [words(["circle back", "touch base", "move the needle", "low-hanging fruit", "value-add", "drive engagement", "drive growth", "drive results", "drive value", "key stakeholders", "thought leadership", "mission-critical", "deliver value", "at scale", "best practices"])]
     },
     {
+      id: "en.register.support-script",
+      category: "register",
+      weight: 2,
+      message: "Scripted apology or empathy line. Apologize once, for the actual problem.",
+      patterns: [words(["i sincerely apologize for any inconvenience", "apologize for any inconvenience", "apologise for any inconvenience", "apologies for any inconvenience", "i completely understand your frustration", "i understand how frustrating", "your satisfaction is our top priority", "rest assured", "we value your feedback"])]
+    },
+    {
+      id: "en.register.unsolicited-caveat",
+      category: "register",
+      weight: 2,
+      message: "Safety note or life advice nobody asked for. Delete it, or make the warning specific.",
+      patterns: [words(["it's always a good idea to consult", "it is always a good idea to consult", "always consult a professional", "be sure to do your own research", "remember to prioritize your", "remember to prioritise your", "listen to your body and consult"])]
+    },
+    {
+      id: "en.register.reflexive-balance",
+      category: "register",
+      weight: 2,
+      message: "Every judgment hedged into a draw. If the text reaches a view, state it.",
+      patterns: [words(["there are pros and cons to both", "both have their strengths", "depends on your specific needs", "depends on your individual needs", "depends on your unique needs", "there is no one-size-fits-all", "there's no one-size-fits-all", "the choice is ultimately yours"])]
+    },
+    {
       kind: "mix",
       id: "en.quotes.straight-and-curly",
       category: "quotes",
@@ -1619,7 +1721,7 @@ var en = {
       weight: 1,
       variants: ["en-US"],
       message: "US style puts the comma or period inside the closing quote.",
-      patterns: [/(?<=\p{L})”[.,](?=\s|$)/u]
+      patterns: [/(?<=\p{L})”[.,](?=\s|$)/u, /(?<=\p{L})"[.,](?=\s|$)/u]
     },
     {
       kind: "mix",
@@ -1748,6 +1850,51 @@ var en = {
           patterns: [words(["organise", "organised", "organising", "organisation", "organisations", "realise", "realised", "recognise", "recognised", "prioritise", "prioritised", "optimise", "optimised", "optimisation", "customise", "customised", "summarise", "summarised", "analyse", "analysed", "emphasise", "minimise", "maximise", "standardise", "apologise", "specialise", "specialised", "categorise"])]
         }
       ]
+    },
+    {
+      kind: "mix",
+      id: "en.variants.us-uk-vocabulary",
+      category: "variants",
+      weight: 1,
+      exceptVariants: ["en-CA"],
+      message: "US and UK vocabulary mixed ({side} here, {other} elsewhere). Use one variant’s everyday words.",
+      sides: [
+        {
+          label: "US vocabulary",
+          variants: ["en-US"],
+          patterns: [words(["gotten", "cell phone", "cellphone", "zip code", "sidewalk", "on the weekend", "math class", "vacation days"])]
+        },
+        {
+          label: "UK vocabulary",
+          variants: ["en-GB", "en-AU", "en-IE", "en-NZ", "en-ZA", "en-IN"],
+          patterns: [words(["whilst", "amongst", "fortnight", "maths", "postcode", "mobile phone", "pavement", "at the weekend"])]
+        }
+      ]
+    },
+    {
+      kind: "mix",
+      id: "en.variants.title-periods",
+      category: "variants",
+      weight: 1,
+      message: "Titles written two ways ({side} here, {other} elsewhere). US style writes Mr. with a period, UK style Mr without one.",
+      sides: [
+        { label: "Mr. / Dr.", variants: ["en-US", "en-CA"], patterns: [/(?<![\p{L}])(?:Mr|Mrs|Ms|Dr)\.(?=\s+\p{Lu})/u] },
+        { label: "Mr / Dr", variants: ["en-GB", "en-AU", "en-IE", "en-NZ", "en-ZA", "en-IN"], patterns: [/(?<![\p{L}])(?:Mr|Mrs|Ms|Dr)(?=\s+\p{Lu})/u] }
+      ]
+    },
+    {
+      id: "en.formatting.title-case-small-words",
+      category: "formatting",
+      weight: 2,
+      message: "Heading capitalizes small words (Of, And, To) that every title-case style keeps lowercase. Use sentence case.",
+      patterns: [/^[ \t]{0,3}#{1,6}[ \t]+(?=[^\n]*?\p{Lu}\p{Ll}+[ \t]+(?:Of|And|Or|Nor|But|To|For|In|On|At|The)[ \t]+\p{Lu})[^\n]+/u]
+    },
+    {
+      id: "en.formatting.takeaways-label",
+      category: "formatting",
+      weight: 2,
+      message: "Boilerplate recap label. If the text already made the points, drop the block.",
+      patterns: [/^[ \t>*-]*(?:Key[ \t]+takeaways?|TL;?DR|In[ \t]+a[ \t]+nutshell|Final[ \t]+thoughts)[ \t]*:/imu]
     },
     {
       id: "en.formatting.gerund-heading",

@@ -63,7 +63,7 @@ Se dai all'agente un tuo testo come esempio, le skill gli chiedono di seguirne l
 ### Il checker
 
 1. Legge il file e cancella tutto ciò che non è prosa (codice, front matter, URL, HTML), lasciando intatti i numeri di riga.
-2. Applica le regole della lingua basate su pattern (frasi fatte, calchi, abitudini di punteggiatura) e le regole di coerenza, che si accorgono se nello stesso testo convivono due convenzioni: grafia statunitense e britannica, *tú* e *usted*, « » e " ", caratteri semplificati e tradizionali.
+2. Applica le regole della lingua basate su pattern (frasi fatte, calchi, abitudini di punteggiatura) e le regole di coerenza, che si accorgono se nello stesso testo convivono due convenzioni: grafia statunitense e britannica, `tú` e `usted`, `« »` e `" "`, caratteri semplificati e tradizionali.
 3. Esegue i controlli a livello di documento: frasi di lunghezza quasi identica nello stesso paragrafo, inizi di frase ripetuti, catene di connettivi, troppe lineette o troppi punti esclamativi, grassetto a pioggia, emoji al posto dei punti elenco e il Title Case all'inglese nei titoli, nelle lingue a cui è estraneo.
 4. Assegna un punteggio al testo: `100 × e^(−d/8)`, dove `d` è il numero ponderato di avvisi ogni 100 parole. Ogni regola conta al massimo tre volte, o di più nei testi lunghi. 100 significa che non è stato trovato nulla; sotto i 40 il testo sembra scritto da una macchina.
 

@@ -63,7 +63,7 @@ Wenn du dem Agenten eine Textprobe von dir gibst, weisen die Skills ihn an, so z
 ### Der Checker
 
 1. Er liest die Datei und blendet alles aus, was kein Fließtext ist (Code, Frontmatter, URLs, HTML), ohne dass sich die Zeilennummern verschieben.
-2. Er prüft den Text mit den Musterregeln der Sprache (Floskeln, Lehnübersetzungen, Gewohnheiten bei der Zeichensetzung) und mit ihren Mischregeln, die anschlagen, wenn ein Text zwei Konventionen mischt: amerikanische und britische Schreibweise, *tú* und *usted*, « » und " ", vereinfachte und traditionelle Schriftzeichen.
+2. Er prüft den Text mit den Musterregeln der Sprache (Floskeln, Lehnübersetzungen, Gewohnheiten bei der Zeichensetzung) und mit ihren Mischregeln, die anschlagen, wenn ein Text zwei Konventionen mischt: amerikanische und britische Schreibweise, `tú` und `usted`, `« »` und `" "`, vereinfachte und traditionelle Schriftzeichen.
 3. Er untersucht das Dokument als Ganzes auf fast gleich lange Sätze in einem Absatz, wiederholte Satzanfänge, Ketten von Überleitungswörtern, zu viele Gedankenstriche oder Ausrufezeichen, eingestreuten Fettdruck, Emojis als Aufzählungszeichen und englische Großschreibung in Überschriften (Title Case) bei Sprachen, denen sie fremd ist.
 4. Er vergibt Punkte nach der Formel `100 × e^(−d/8)`, wobei `d` die gewichtete Zahl der Treffer auf 100 Wörter ist. Jede Regel zählt höchstens dreimal, in langen Texten öfter. 100 bedeutet, dass nichts gefunden wurde; unter 40 wirkt der Text maschinell.
 

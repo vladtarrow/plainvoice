@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { PACKS } from '../src/packs/index';
 import { VERSION } from '../src/version';
 import { ROOT } from './helpers';
 
@@ -105,6 +106,16 @@ describe.each(LANGS)('skill plainvoice-%s', (lang) => {
   test('examples.md has nine pairs', () => {
     const ex = read(`${dir}/examples.md`);
     expect([...ex.matchAll(/^## /gm)].length).toBeGreaterThanOrEqual(9);
+  });
+
+  test('tells.md and the checker pack cite the same rule ids', () => {
+    const tells = read(`${dir}/tells.md`);
+    const cited = new Set<string>([...tells.matchAll(new RegExp(`\`(${lang}\\.[a-z]+\\.[a-z0-9-]+)\``, 'g'))].map((m) => m[1] ?? ""));
+    const pack = PACKS.find((p) => p.code === lang)!;
+    const ids = new Set(pack.rules.map((r) => r.id));
+    const builtIn = (id: string) => /\.(uniform-sentences|uniform-paragraphs|repeated-openers|connector-chain|dash-habit|exclamations|bold-sprinkle|bold-lead-list|emoji-bullets|emoji|title-case)$/.test(id);
+    expect([...cited].filter((id) => !ids.has(id) && !builtIn(id))).toEqual([]);
+    expect([...ids].filter((id) => !cited.has(id))).toEqual([]);
   });
 
   test('relative links resolve', () => {

@@ -4,7 +4,7 @@
 
 Rendez plus humains les textes écrits par une IA, en sept langues : une skill d'agent par langue, qui connaît les tics propres à cette langue, et un vérificateur hors connexion qui les signale, numéro de ligne à l'appui.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![CI](https://github.com/vladtarrow/plainvoice/actions/workflows/ci.yml/badge.svg)](https://github.com/vladtarrow/plainvoice/actions/workflows/ci.yml)
+[![Licence MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![CI](https://github.com/vladtarrow/plainvoice/actions/workflows/ci.yml/badge.svg)](https://github.com/vladtarrow/plainvoice/actions/workflows/ci.yml)
 
 ![Sortie du vérificateur pour un court texte promotionnel écrit par une machine, puis pour sa réécriture](docs/demo.svg)
 
@@ -18,7 +18,7 @@ Ajoutez les skills à votre agent (Claude Code, Codex, Cursor, OpenCode et tout 
 npx skills add vladtarrow/plainvoice
 ```
 
-Il suffit ensuite de demander dans votre langue, par exemple « humanize docs/launch-post.md », «quítale el tono de IA a este correo» ou 帮我把这段话的 AI 味去掉. L'agent choisit la skill qui correspond.
+Il suffit ensuite de demander dans votre langue, par exemple « humanize docs/launch-post.md », « quítale el tono de IA a este correo » ou 帮我把这段话的 AI 味去掉. L'agent choisit la skill qui correspond.
 
 Pour vérifier des fichiers sans passer par un agent (hors connexion, sans clé d'API, avec Node.js 20 ou une version plus récente) :
 
@@ -63,8 +63,8 @@ Si vous donnez à l'agent un échantillon de vos propres textes, les skills lui 
 ### Le vérificateur
 
 1. Il lit le fichier et masque tout ce qui n'est pas de la prose (code, front matter, URL, HTML), sans toucher aux numéros de ligne.
-2. Il cherche les motifs propres à la langue (formules toutes faites, calques, habitudes de ponctuation) et applique ses règles de mélange, qui repèrent deux conventions dans un même texte : orthographe américaine et britannique, *tú* et *usted*, « » et " ", caractères simplifiés et traditionnels.
-3. Il effectue des vérifications sur l'ensemble du document : phrases de longueur presque identique dans un même paragraphe, débuts de phrase répétés, enchaînements de connecteurs, excès de tirets ou de points d'exclamation, gras éparpillé dans le texte, emojis en guise de puces, et titres avec une majuscule à chaque mot, à l'anglaise, dans les langues où cet usage est étranger.
+2. Il cherche les motifs propres à la langue (formules toutes faites, calques, habitudes de ponctuation) et applique ses règles de mélange, qui repèrent deux conventions dans un même texte : orthographe américaine et britannique, `tú` et `usted`, `« »` et `" "`, caractères simplifiés et traditionnels.
+3. Il effectue des vérifications sur l'ensemble du document : phrases de longueur presque identique dans un même paragraphe, débuts de phrase répétés, enchaînements de connecteurs, excès de tirets ou de points d'exclamation, gras éparpillé dans le texte, emojis en guise de puces et titres avec une majuscule à chaque mot, à l'anglaise, dans les langues où cet usage est étranger.
 4. Il calcule la note du texte : `100 × e^(−d/8)`, où `d` est le nombre pondéré de signalements pour 100 mots. Chaque règle compte au plus trois fois, davantage dans les textes longs. 100 signifie que rien n'a été relevé ; en dessous de 40, le texte sent la machine.
 
 La langue est détectée fichier par fichier, d'après les mots courants et l'orthographe. Les options `--lang` et `--variant` prennent le pas sur cette détection.
@@ -108,7 +108,7 @@ Si vous écrivez dans une seule langue, une skill spécialisée peut vous conven
 
 **Pourquoi sept skills plutôt qu'une seule ?** Un agent ne charge que la skill de la langue concernée, et chaque skill peut être écrite par et pour des locuteurs de cette langue.
 
-**Est-ce compatible avec Windows ?** Oui. La CI s'exécute sous Windows, Linux et macOS, et le vérificateur interprète lui-même `*` et `**`, car PowerShell les transmet tels quels au programme.
+**Est-ce compatible avec Windows ?** Oui. La CI s'exécute sous Windows, Linux et macOS. Le vérificateur interprète lui-même `*` et `**`, car PowerShell les transmet tels quels au programme.
 
 ## Contribuer
 

@@ -42,11 +42,20 @@ const LIST = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 const QUOTE = /^[ \t]*>/;
 const TABLE_SEP = /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/;
 
-function blank(a: string[], start: number, end: number): void {
-  for (let i = Math.max(0, start); i < end && i < a.length; i++) if (a[i] !== '\n') a[i] = ' ';
+/**
+ * Inline code and URLs are filled with this neutral character instead of spaces,
+ * so that `name`: does not look like a space before the colon.
+ */
+export const PLACEHOLDER = '·';
+
+function blank(a: string[], start: number, end: number, fill = ' '): void {
+  for (let i = Math.max(0, start); i < end && i < a.length; i++) {
+    if (a[i] === '\n') continue;
+    a[i] = a[i] === ' ' || a[i] === '\t' ? ' ' : fill;
+  }
 }
 
-function blankRegex(a: string[], text: string, re: RegExp, group = 0): void {
+function blankRegex(a: string[], text: string, re: RegExp, group = 0, fill = ' '): void {
   re.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
@@ -60,7 +69,7 @@ function blankRegex(a: string[], text: string, re: RegExp, group = 0): void {
       start = m.index + m[0].indexOf(m[group]);
       len = m[group].length;
     }
-    blank(a, start, start + len);
+    blank(a, start, start + len, fill);
   }
 }
 
@@ -149,7 +158,7 @@ export function parse(input: string): Doc {
   {
     let text = a.join('');
     // Code spans may wrap onto the next line but never cross a blank line.
-    blankRegex(a, text, /(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?[^`]\1(?!`)/g);
+    blankRegex(a, text, /(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?[^`]\1(?!`)/g, 0, PLACEHOLDER);
     text = a.join('');
     blankRegex(a, text, /<[a-z][a-z0-9+.-]*:[^\s<>]*>/gi);
     blankRegex(a, text, /(?<=\])\((?:[^()\s]|\([^()\s]*\))*(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)/g);
@@ -158,6 +167,8 @@ export function parse(input: string): Doc {
     blankRegex(a, text, /\bwww\.[^\s<>()\]]*[^\s<>()\].,;:!?'"»”’]/gi);
     blankRegex(a, text, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu);
     blankRegex(a, text, /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/g);
+    // The "!" that marks a Markdown image is syntax, not an exclamation.
+    blankRegex(a, text, /!(?=\[[^\]\n]*\]\()/g);
   }
 
   const masked = a.join('');
@@ -189,7 +200,8 @@ export function parse(input: string): Doc {
 
   // Plain view: blank emphasis markers and quote markers.
   const p = masked.split('');
-  blankRegex(p, masked, /(?<![\p{L}\p{N}*_])(\*{1,3}|_{1,3})(?=[^\s*_])|(?<=[^\s*_])(\*{1,3}|_{1,3})(?![\p{L}\p{N}])/gu);
+  // `*` may open or close emphasis inside a word (needed for Chinese: 这是**加粗**的); `_` may not (snake_case).
+  blankRegex(p, masked, /(?<![\p{L}\p{N}*_])_{1,3}(?=[^\s*_])|(?<=[^\s*_])_{1,3}(?![\p{L}\p{N}])|(?<![*\\])\*{1,3}(?=[^\s*])|(?<=[^\s*])\*{1,3}(?!\*)/gu);
   blankRegex(p, masked, /~~/g);
   blankRegex(p, masked, /^[ \t]*(?:>[ \t]?)+/gm);
 

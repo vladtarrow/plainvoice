@@ -63,7 +63,7 @@ Si le das al agente un texto tuyo como muestra, las skills le piden que imite c�
 ### El verificador
 
 1. Lee el archivo y deja en blanco todo lo que no es prosa (código, front matter, URL, HTML), sin alterar los números de línea.
-2. Aplica las reglas de patrones del idioma (frases hechas, calcos, hábitos de puntuación) y sus reglas de mezcla, que detectan dos convenciones en un mismo texto: ortografía estadounidense y británica, *tú* y *usted*, « » y " ", caracteres simplificados y tradicionales.
+2. Aplica las reglas de patrones del idioma (frases hechas, calcos, hábitos de puntuación) y sus reglas de mezcla, que detectan dos convenciones en un mismo texto: ortografía estadounidense y británica, `tú` y `usted`, `« »` y `" "`, caracteres simplificados y tradicionales.
 3. Revisa el documento en conjunto: frases de longitud casi idéntica en un mismo párrafo, frases que empiezan siempre igual, cadenas de conectores, exceso de rayas o de signos de exclamación, negritas salpicadas por el texto, viñetas con emojis y títulos con mayúscula en cada palabra, al estilo inglés, en idiomas donde eso resulta ajeno.
 4. Puntúa el texto: `100 × e^(−d/8)`, donde `d` es el número ponderado de avisos por cada 100 palabras. Cada regla cuenta como máximo tres veces, o más en textos largos. Un 100 significa que no hay ningún aviso; por debajo de 40, el texto parece escrito por una máquina.
 

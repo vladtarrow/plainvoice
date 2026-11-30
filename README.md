@@ -63,7 +63,7 @@ If you give the agent a sample of your own writing, the skills tell it to match 
 ### The checker
 
 1. It reads the file and blanks everything that is not prose (code, front matter, URLs, HTML), keeping line numbers intact.
-2. It runs the language's pattern rules (stock phrases, calques, punctuation habits) and its mix rules, which catch two conventions in one text: US and UK spelling, *tú* and *usted*, « » and " ", simplified and traditional characters.
+2. It runs the language's pattern rules (stock phrases, calques, punctuation habits) and its mix rules, which catch two conventions in one text: US and UK spelling, `tú` and `usted`, `« »` and `" "`, simplified and traditional characters.
 3. It runs document checks: sentences of near-identical length in a paragraph, repeated sentence openers, chains of connectors, too many dashes or exclamation marks, sprinkled bold, emoji bullets and English-style Title Case in headings for languages where it is foreign.
 4. It scores the text: `100 × e^(−d/8)`, where `d` is the weighted number of findings per 100 words. Each rule counts at most three times, or more in long texts. 100 means nothing was found; below 40, the text reads as machine-made.
 
