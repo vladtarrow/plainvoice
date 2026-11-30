@@ -9,7 +9,7 @@
       "name": "plainvoice",
       "source": "./",
       "description": "Seven native writing skills (en, zh, es, de, fr, it, pt) that remove AI-writing tells while keeping meaning, facts and voice, plus an offline checker.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "license": "MIT",
       "keywords": ["writing", "editing", "humanize", "multilingual"]
     }

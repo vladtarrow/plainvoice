@@ -1,0 +1,45 @@
+name: plainvoice check
+description: Flag AI-writing tells in Markdown and text, by line, in 7 languages. Offline, no model, no API key.
+author: Vladyslav Tarasenko
+branding:
+  icon: feather
+  color: blue
+
+inputs:
+  paths:
+    description: Files, folders or globs to check, separated by spaces. Folders are searched for .md, .markdown, .mdx and .txt files.
+    required: false
+    default: '.'
+  language:
+    description: en, zh, es, de, fr, it, pt, or auto to detect it per file.
+    required: false
+    default: auto
+  variant:
+    description: Regional variant, for example en-GB, es-419, pt-PT or de-CH. Leave empty for none.
+    required: false
+    default: ''
+  min-score:
+    description: Fail the step if any file scores below this (0-100). 0 only annotates.
+    required: false
+    default: '0'
+  min-weight:
+    description: Only annotate findings of this weight or more (1-3).
+    required: false
+    default: '1'
+
+runs:
+  using: composite
+  steps:
+    - name: Check prose with plainvoice
+      shell: bash
+      env:
+        PV_PATHS: ${{ inputs.paths }}
+        PV_LANG: ${{ inputs.language }}
+        PV_VARIANT: ${{ inputs.variant }}
+        PV_MIN_SCORE: ${{ inputs.min-score }}
+        PV_MIN_WEIGHT: ${{ inputs.min-weight }}
+      run: |
+        args=(check --format github --lang "$PV_LANG" --fail-under "$PV_MIN_SCORE" --min-weight "$PV_MIN_WEIGHT")
+        if [ -n "$PV_VARIANT" ]; then args+=(--variant "$PV_VARIANT"); fi
+        read -r -a paths <<< "$PV_PATHS"
+        node "$GITHUB_ACTION_PATH/dist/plainvoice.mjs" "${args[@]}" "${paths[@]}"

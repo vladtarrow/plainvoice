@@ -1,7 +1,7 @@
 {
   "name": "plainvoice",
   "description": "Make AI-written text sound human in 7 languages (en, zh, es, de, fr, it, pt). One skill per language, each with its own catalogue of AI-writing tells, regional variants and before/after examples, plus an offline checker that flags tells by line.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "Vladyslav Tarasenko"
   },

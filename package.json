@@ -1,6 +1,6 @@
 {
   "name": "plainvoice",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Make AI-written text sound human in 7 languages: agent skills with native catalogues of AI-writing tells, plus an offline checker.",
   "type": "module",
   "bin": {

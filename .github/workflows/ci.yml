@@ -59,3 +59,29 @@ jobs:
         with:
           node-version: 22
       - run: node dist/plainvoice.mjs check README.md README.*.md --format github --fail-under 85
+
+  action:
+    name: the GitHub Action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Human-sounding fixtures pass
+        uses: ./
+        with:
+          paths: test/fixtures/en/human.md test/fixtures/de/human.md
+          min-score: 85
+      - name: A machine-sounding fixture fails
+        id: ai
+        continue-on-error: true
+        uses: ./
+        with:
+          paths: test/fixtures/es/ai.md
+          language: es
+          variant: es-ES
+          min-score: 50
+          min-weight: 3
+      - name: Expect the previous step to have failed
+        if: steps.ai.outcome != 'failure'
+        run: |
+          echo "plainvoice should have failed on test/fixtures/es/ai.md"
+          exit 1

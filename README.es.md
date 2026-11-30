@@ -81,6 +81,15 @@ Para revisar las pull requests, añade un paso a un flujo de trabajo de GitHub A
 - run: npx -y github:vladtarrow/plainvoice check docs/ --format github --fail-under 70
 ```
 
+O usa la Action, que marca los mismos hallazgos en el pull request:
+
+```yaml
+- uses: vladtarrow/plainvoice@v0.1.1
+  with:
+    paths: docs/ README.md
+    min-score: 70
+```
+
 ## Comparación
 
 | | plainvoice | [blader/humanizer](https://github.com/blader/humanizer) | [op7418/Humanizer-zh](https://github.com/op7418/Humanizer-zh) | [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) | [petergyang/no-ai-slop](https://github.com/petergyang/no-ai-slop) | [yanstd888/humanizer-lint](https://github.com/yanstd888/humanizer-lint) |
