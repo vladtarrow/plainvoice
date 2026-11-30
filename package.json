@@ -1,0 +1,55 @@
+{
+  "name": "plainvoice",
+  "version": "0.1.0",
+  "description": "Make AI-written text sound human in 7 languages: agent skills with native catalogues of AI-writing tells, plus an offline checker.",
+  "type": "module",
+  "bin": {
+    "plainvoice": "dist/plainvoice.mjs"
+  },
+  "files": [
+    "dist/plainvoice.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "bun run scripts/build.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "check": "bun run src/main.ts check",
+    "demo": "bun run scripts/render-demo.ts"
+  },
+  "keywords": [
+    "ai-writing",
+    "humanize",
+    "humanizer",
+    "agent-skills",
+    "writing",
+    "editing",
+    "linter",
+    "prose",
+    "multilingual",
+    "chinese",
+    "spanish",
+    "german",
+    "french",
+    "italian",
+    "portuguese"
+  ],
+  "author": "Vladyslav Tarasenko",
+  "license": "MIT",
+  "homepage": "https://github.com/vladtarrow/plainvoice#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vladtarrow/plainvoice.git"
+  },
+  "bugs": {
+    "url": "https://github.com/vladtarrow/plainvoice/issues"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "typescript": "^5.9.0"
+  }
+}

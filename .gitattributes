@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+dist/*.mjs linguist-generated=true
+skills/*/scripts/*.mjs linguist-generated=true

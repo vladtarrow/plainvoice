@@ -1,0 +1,24 @@
+{
+  "name": "plainvoice",
+  "description": "Make AI-written text sound human in 7 languages (en, zh, es, de, fr, it, pt). One skill per language, each with its own catalogue of AI-writing tells, regional variants and before/after examples, plus an offline checker that flags tells by line.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Vladyslav Tarasenko"
+  },
+  "homepage": "https://github.com/vladtarrow/plainvoice",
+  "repository": "https://github.com/vladtarrow/plainvoice",
+  "license": "MIT",
+  "keywords": [
+    "writing",
+    "editing",
+    "humanize",
+    "ai-writing",
+    "multilingual",
+    "chinese",
+    "spanish",
+    "german",
+    "french",
+    "italian",
+    "portuguese"
+  ]
+}
